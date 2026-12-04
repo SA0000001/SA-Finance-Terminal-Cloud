@@ -120,10 +120,23 @@ def test_api_success_is_live_and_saved(tmp_path):
     assert cache.exists()
 
 
+def test_fresh_file_but_stale_data_still_calls_api(tmp_path):
+    """Eski kodun indirdiği bayat CSV: dosya zamanı yeni, içerik aylık eski."""
+    from services import onchain_data as od
+    cache = tmp_path / "btc.csv"
+    pd.DataFrame({"time": ["2026-05-24"], "CapMVRVCur": [1.4]}).to_csv(cache, index=False)  # mtime = şimdi
+    new = pd.DataFrame({"time": ["2026-12-03"], "CapMVRVCur": [1.1]})
+    with patch.object(od, "fetch_asset_daily", return_value=new) as api, patch.object(od, "_CACHE_DIR", tmp_path):
+        r = od._fetch_one("u", cache, ["time", "CapMVRVCur"], False, api_asset="btc", api_metrics=["CapMVRVCur"])
+    api.assert_called_once()
+    assert r.source_status == od.SOURCE_STATUS_LIVE and r.latest_date == "2026-12-03"
+
+
 def test_fresh_cache_skips_api(tmp_path):
     from services import onchain_data as od
     cache = tmp_path / "btc.csv"
-    pd.DataFrame({"time": ["2026-12-01"], "CapMVRVCur": [1.5]}).to_csv(cache, index=False)
+    recent = (pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    pd.DataFrame({"time": [recent], "CapMVRVCur": [1.5]}).to_csv(cache, index=False)
     with patch.object(od, "fetch_asset_daily") as api, patch.object(od, "_CACHE_DIR", tmp_path):
         r = od._fetch_one("u", cache, ["time", "CapMVRVCur"], False, api_asset="btc", api_metrics=["CapMVRVCur"])
     api.assert_not_called()
