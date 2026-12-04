@@ -1,0 +1,31 @@
+{
+  "slot": "2245",
+  "timestamp": "2026-12-05T02:56:26.157318+03:00",
+  "date": "2026-12-05",
+  "time_label": "22:45",
+  "regime": {
+    "overlay": "Defensive",
+    "score": "26",
+    "dominant_driver": "Liquidity",
+    "bias": "Savunmaci durus daha dogru; internaller net sekilde toparlanmadi.",
+    "fragility": "Fragile",
+    "confidence": "12"
+  },
+  "market": {
+    "btc_price": "$45,184",
+    "btc_change": "-14.60%",
+    "support": "$43,700",
+    "resistance": "$46,500",
+    "etf_flow": "-3.5M $",
+    "funding": "%-0.0008",
+    "fng": "6 (Extreme Fear)",
+    "fng_prev": "13 (Extreme Fear)",
+    "stock_fng": "40 (Fear)"
+  },
+  "report": {
+    "terminal_report": "### SA Finance Alpha Makro Bülteni Giriş\nGunun ana cercevesinde BTC $45,184 seviyesinde islem gorurken, piyasa resmi tek bir etikete indirgenmek yerine likidite, oynaklik ve katilim uzerinden okunmali. Bu not, makro ortam ile kripto internallerini ayni karar akisinda birlestirir.\n\n### Gunluk Harita ve Ana Cikarim\nGunun ana surucusu Liquidity; zayif halka ise Volatility. Temel davranis cizgisi Savunmaci durus daha dogru; internaller net sekilde toparlanmadi.. Neden onemli: ana surucu ile zayif halka ayni anda bozulursa gorus hizla kirilganlasir.\n\n### Makro Ortam ve Risk Istahi\nMakro tarafta DXY 104.9450 (%0.09 dususte), ABD 10Y 5.0220 (%1.06 dususte) ve VIX 21.67 (%17.39 artis) birlikte okundugunda risk istahi temkinli ama tamamen bozulmus degil. SP500 7,297.07 (-1.47%) ve NASDAQ 24,186.78 (-2.37%) riskli varliklara taban verdigini gosterirken, DAX 25,812.68 ve NIKKEI 61,609.90 tarafindaki ayrisma global teyidin ne kadar guclu oldugunu belirliyor. Emtia tarafinda altin $3,820.10 (3.34%), gumus $46.50 (4.81%) ve petrol $83.07 (-0.60%) fiyatlamasi; hem enflasyon beklentisi hem de buyume algisi icin ikinci kontrol alani olmaya devam ediyor. Neden onemli: dolar, faiz ve vol ayni anda sertlesirse kriptodaki yapici zemin hizla incelir.\n\n### BTC, Turev ve Order Book Analizi\nBTC $45,184 seviyesinde; son 24 saatte -14.60%, son 7 gunde ise -24.53% performans sergiledi. BTC dominansi %53.67, ETH dominansi %10.23 ile birlikte okundugunda liderligin ne kadar genele yayildigi daha netlesiyor. Turev tarafta OI 33,246.85 BTC, funding %-0.0008, taker 1.308, L/S 2.179, long %%68.5 ve short %%31.5 kaldirac yogunlugunun halen anlamli olduguna isaret ediyor. Order book tarafinda destek $43,700, direnc $46,500; birlesik sinyal Ortak destek guclu ve detay OKX $45,000 | KuCoin $45,100 | Gate.io $44,800. Neden onemli: yuksek OI ile daralan alan, hem squeeze hem de likidasyon zinciri riskini buyutur.\n\n### ETF, Stablecoin ve Altcoinler\nETF tarafinda 04 Dec 2026 tarihli toplam net akim -3.5M $ ve kaynak Farside. Stablecoin tarafinda toplam buyukluk $279.6B, USDT $172.2B, USDC $68.3B, DAI $3.6B; Stable.C.D %16.52, USDT.D %10.47, USDT'nin stablecoin icindeki payi %61.6. Altcoin akiminda 7 gunluk tabloda BTC'ye gore goreli performans: ETH -14.68% (BTC'den guclu, +9.85 puan); SOL -19.54% (BTC'den guclu, +4.99 puan); BNB -22.69% (BTC'den guclu, +1.84 puan); XRP -22.93% (BTC'den guclu, +1.60 puan); ADA -18.47% (BTC'den guclu, +6.06 puan); AVAX -18.04% (BTC'den guclu, +6.49 puan); DOT -23.98% (BTC'den guclu, +0.55 puan); LINK -19.44% (BTC'den guclu, +5.09 puan). Son 24 saatlik tabloda goreli dagilim: ETH -12.10% (BTC'den guclu, +2.50 puan); SOL -16.81% (BTC'den zayif, -2.21 puan); BNB -17.68% (BTC'den zayif, -3.08 puan); XRP -15.03% (BTC'den zayif, -0.43 puan); ADA -14.62% (BTC'ye yakin, -0.02 puan); AVAX -13.68% (BTC'den guclu, +0.92 puan); DOT -20.94% (BTC'den zayif, -6.34 puan); LINK -13.02% (BTC'den guclu, +1.58 puan). Neden onemli: spot ETF talebi ve stablecoin likiditesi destek verirken altcoinlerin BTC'ye gore dagilimi risk istahinin ne kadar yayildigini gosterir.\n\n### Macro Breadth ve Crypto Breadth\nMakro katilim tarafinda macro breadth 38/100 ile buyuk endekslerin ve proxy ETF'lerin harekete ne kadar genis tabanli katildigini olcuyor. Kripto tarafinda crypto breadth 54/100 ve composite participation 50/100; sermayenin BTC disina yayilip yayilmadigini gosteriyor. Ham oranlara bakildiginda TOTAL2/TOTAL %46.3 | TOTAL3/TOTAL %36.1 | OTHERS/TOTAL %9.6; BTC dominansi %53.67, ETH dominansi %10.23. Neden onemli: fiyat yukselirken katilim daralirsa hareket daha kirilgan ve daha secici hale gelir.\n\n### Ekonomik Takvim ve Olasi Etkiler\nTakvim kaynagi FairEconomy. En yakin yuksek etkili veriler, faiz ve dolar beklentileri uzerinden once DXY/VIX'i, ardindan da BTC oynakligini etkileyebilir. Neden onemli: veri surprizi, spot akim ve turev konumlanmasinin yonunu ayni gun icinde degistirebilir.\n\n### Onemli Haberler ve Piyasa Yorumu\nHaber akisinin ana basligi: -. Burada onemli olan, haberin tek basina pozitif ya da negatif olmasindan cok ETF akisi, stablecoin buyuklugu ve order book teyidiyle birlikte okunmasi. Neden onemli: haber destekli ama akis teyitsiz hareketler daha kisa omurlu olur.\n\n### Long / Short / Bekle ve Kritik Riskler\nLong yalnizca destek bolgesi korunur, ETF akisi zayiflamaz ve funding/OI dengesi daha da tasmazsa anlamli. Short yalnizca Volatility tarafindaki bozulma derinlesir, VIX/DXY sertlesir ve fiyat destek altina sarkarsa daha temizlesir. Bekle modu ise fiyat kritik seviyeler arasinda sikisiyor, order book teyidi dagiliyor ve invalidate kosullari yakina geliyorsa daha sagliklidir. Kritik riskler: ETF akisinin zayiflamasi, volatilitenin yeniden yukselmesi, BTC dominansinin sert toparlanmasi ve altcoinlerde goreli zayifligin derinlesmesi.\n\n### Kritik Seviyeler, Invalidation ve Bugun Ne Izlenmeli\nDestek $43,700, direnc $46,500. Invalidate: Macro breadth zayiflarsa risk-on tezi sadece mega-cap omuzlarinda kalir. | VIX 21.67 uzerinde yukselmeye devam ederse stres artar.. Watch next: ETF akisi -3.5M $ ve DXY 104.9450 | Funding %-0.0008 | L/S 2.179 | Taker 1.308 | Macro breadth RSP - | IWM - | SPY -",
+    "x_lead": "",
+    "x_thread": ""
+  },
+  "fallback_used": true
+}
