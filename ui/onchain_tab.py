@@ -6,6 +6,7 @@ Follows the existing terminal design language (theme.py CSS variables).
 from __future__ import annotations
 
 import math
+from datetime import date
 from typing import Optional
 
 import pandas as pd
@@ -32,6 +33,8 @@ from services.onchain_manual import (
     load_all_entries,
     load_entry,
     load_latest_entry,
+    auto_entry_from_computed,
+    merge_auto_manual,
     save_entry,
 )
 from ui.components import esc
@@ -950,6 +953,15 @@ def _load_and_compute(force_refresh: bool = False):
 
 # ─── Manuel mod: Sidebar form ────────────────────────────────────────────────
 
+def _fv(v) -> Optional[float]:
+    """number_input başlangıç değeri: kayıtlı sayı ya da None (boş alan)."""
+    try:
+        f = float(v)
+        return None if (math.isnan(f) or math.isinf(f)) else f
+    except (TypeError, ValueError):
+        return None
+
+
 def _render_manual_sidebar_form() -> None:
     """
     Sidebar'da günlük on-chain metrik giriş formu.
@@ -976,34 +988,36 @@ def _render_manual_sidebar_form() -> None:
     existing = load_entry(entry_date) or {}
 
     st.sidebar.markdown(
-        "<div style='font-size:0.62rem;color:var(--text-muted);margin:4px 0 8px'>CryptoQuant / Glassnode'dan alınan değerleri girin.</div>",
+        "<div style='font-size:0.62rem;color:var(--text-muted);margin:4px 0 8px'>CryptoQuant / Glassnode'dan alınan değerleri girin. "
+        "<b>Boş bıraktığın alan</b>: MVRV, NUPL, Z-Score, Realized Price ve Netflow "
+        "Coin Metrics API'den otomatik dolar.</div>",
         unsafe_allow_html=True,
     )
 
     # ── Grup 1: Valuation ─────────────────────────────────────────────────
     st.sidebar.markdown("**Valuation**")
-    nupl       = st.sidebar.number_input(METRIC_LABELS["nupl"],            value=float(existing.get("nupl") or 0.0),          step=0.001,  format="%.4f",  help=METRIC_HELP["nupl"],            key="moc_nupl")
-    sopr       = st.sidebar.number_input(METRIC_LABELS["sopr"],            value=float(existing.get("sopr") or 1.0),          step=0.001,  format="%.4f",  help=METRIC_HELP["sopr"],            key="moc_sopr")
-    mvrv       = st.sidebar.number_input(METRIC_LABELS["mvrv"],            value=float(existing.get("mvrv") or 1.0),          step=0.01,   format="%.4f",  help=METRIC_HELP["mvrv"],            key="moc_mvrv")
-    mvrv_z     = st.sidebar.number_input(METRIC_LABELS["mvrv_z_score"],    value=float(existing.get("mvrv_z_score") or 0.0),  step=0.1,    format="%.4f",  help=METRIC_HELP["mvrv_z_score"],    key="moc_mvrv_z")
-    lth_cb     = st.sidebar.number_input(METRIC_LABELS["lth_cost_basis"],  value=float(existing.get("lth_cost_basis") or 0.0),  step=100.0, format="%.0f", help=METRIC_HELP["lth_cost_basis"],  key="moc_lth_cb")
-    sth_cb     = st.sidebar.number_input(METRIC_LABELS["sth_cost_basis"],  value=float(existing.get("sth_cost_basis") or 0.0),  step=100.0, format="%.0f", help=METRIC_HELP["sth_cost_basis"],  key="moc_sth_cb")
-    realized_p = st.sidebar.number_input(METRIC_LABELS["realized_price"],  value=float(existing.get("realized_price") or 0.0),  step=100.0, format="%.0f", help=METRIC_HELP["realized_price"],  key="moc_realized_p")
-    sth_rpl    = st.sidebar.number_input(METRIC_LABELS["sth_rpl"],         value=float(existing.get("sth_rpl") or 0.0),       step=0.1,    format="%.2f",  help=METRIC_HELP["sth_rpl"],         key="moc_sth_rpl")
+    nupl       = st.sidebar.number_input(METRIC_LABELS["nupl"],            value=_fv(existing.get("nupl")),          step=0.001,  format="%.4f",  help=METRIC_HELP["nupl"],            key=f"moc_nupl_{entry_date}")
+    sopr       = st.sidebar.number_input(METRIC_LABELS["sopr"],            value=_fv(existing.get("sopr")),          step=0.001,  format="%.4f",  help=METRIC_HELP["sopr"],            key=f"moc_sopr_{entry_date}")
+    mvrv       = st.sidebar.number_input(METRIC_LABELS["mvrv"],            value=_fv(existing.get("mvrv")),          step=0.01,   format="%.4f",  help=METRIC_HELP["mvrv"],            key=f"moc_mvrv_{entry_date}")
+    mvrv_z     = st.sidebar.number_input(METRIC_LABELS["mvrv_z_score"],    value=_fv(existing.get("mvrv_z_score")),  step=0.1,    format="%.4f",  help=METRIC_HELP["mvrv_z_score"],    key=f"moc_mvrv_z_{entry_date}")
+    lth_cb     = st.sidebar.number_input(METRIC_LABELS["lth_cost_basis"],  value=_fv(existing.get("lth_cost_basis")),  step=100.0, format="%.0f", help=METRIC_HELP["lth_cost_basis"],  key=f"moc_lth_cb_{entry_date}")
+    sth_cb     = st.sidebar.number_input(METRIC_LABELS["sth_cost_basis"],  value=_fv(existing.get("sth_cost_basis")),  step=100.0, format="%.0f", help=METRIC_HELP["sth_cost_basis"],  key=f"moc_sth_cb_{entry_date}")
+    realized_p = st.sidebar.number_input(METRIC_LABELS["realized_price"],  value=_fv(existing.get("realized_price")),  step=100.0, format="%.0f", help=METRIC_HELP["realized_price"],  key=f"moc_realized_p_{entry_date}")
+    sth_rpl    = st.sidebar.number_input(METRIC_LABELS["sth_rpl"],         value=_fv(existing.get("sth_rpl")),       step=0.1,    format="%.2f",  help=METRIC_HELP["sth_rpl"],         key=f"moc_sth_rpl_{entry_date}")
 
     # ── Grup 2: Exchange & Derivatives ───────────────────────────────────
     st.sidebar.markdown("**Exchange & Derivatives**")
-    ex_netflow   = st.sidebar.number_input(METRIC_LABELS["exchange_netflow"],    value=float(existing.get("exchange_netflow") or 0.0),    step=100.0,  format="%.0f",  help=METRIC_HELP["exchange_netflow"],    key="moc_ex_netflow")
-    ex_reserve   = st.sidebar.number_input(METRIC_LABELS["exchange_reserve"],    value=float(existing.get("exchange_reserve") or 0.0),    step=0.01,   format="%.2f",  help=METRIC_HELP["exchange_reserve"],    key="moc_ex_reserve")
-    funding      = st.sidebar.number_input(METRIC_LABELS["funding_rate"],        value=float(existing.get("funding_rate") or 0.0),        step=0.001,  format="%.4f",  help=METRIC_HELP["funding_rate"],        key="moc_funding")
-    oi           = st.sidebar.number_input(METRIC_LABELS["open_interest"],       value=float(existing.get("open_interest") or 0.0),       step=0.1,    format="%.2f",  help=METRIC_HELP["open_interest"],       key="moc_oi")
-    long_liq     = st.sidebar.number_input(METRIC_LABELS["long_liquidations"],   value=float(existing.get("long_liquidations") or 0.0),   step=1.0,    format="%.1f",  help=METRIC_HELP["long_liquidations"],   key="moc_long_liq")
-    short_liq    = st.sidebar.number_input(METRIC_LABELS["short_liquidations"],  value=float(existing.get("short_liquidations") or 0.0),  step=1.0,    format="%.1f",  help=METRIC_HELP["short_liquidations"],  key="moc_short_liq")
-    cb_prem      = st.sidebar.number_input(METRIC_LABELS["coinbase_premium"],    value=float(existing.get("coinbase_premium") or 0.0),    step=0.01,   format="%.4f",  help=METRIC_HELP["coinbase_premium"],    key="moc_cb_prem")
-    etf_flow     = st.sidebar.number_input(METRIC_LABELS["etf_flow_cumulative"], value=float(existing.get("etf_flow_cumulative") or 0.0), step=0.1,    format="%.2f",  help=METRIC_HELP["etf_flow_cumulative"], key="moc_etf_flow")
+    ex_netflow   = st.sidebar.number_input(METRIC_LABELS["exchange_netflow"],    value=_fv(existing.get("exchange_netflow")),    step=100.0,  format="%.0f",  help=METRIC_HELP["exchange_netflow"],    key=f"moc_ex_netflow_{entry_date}")
+    ex_reserve   = st.sidebar.number_input(METRIC_LABELS["exchange_reserve"],    value=_fv(existing.get("exchange_reserve")),    step=0.01,   format="%.2f",  help=METRIC_HELP["exchange_reserve"],    key=f"moc_ex_reserve_{entry_date}")
+    funding      = st.sidebar.number_input(METRIC_LABELS["funding_rate"],        value=_fv(existing.get("funding_rate")),        step=0.001,  format="%.4f",  help=METRIC_HELP["funding_rate"],        key=f"moc_funding_{entry_date}")
+    oi           = st.sidebar.number_input(METRIC_LABELS["open_interest"],       value=_fv(existing.get("open_interest")),       step=0.1,    format="%.2f",  help=METRIC_HELP["open_interest"],       key=f"moc_oi_{entry_date}")
+    long_liq     = st.sidebar.number_input(METRIC_LABELS["long_liquidations"],   value=_fv(existing.get("long_liquidations")),   step=1.0,    format="%.1f",  help=METRIC_HELP["long_liquidations"],   key=f"moc_long_liq_{entry_date}")
+    short_liq    = st.sidebar.number_input(METRIC_LABELS["short_liquidations"],  value=_fv(existing.get("short_liquidations")),  step=1.0,    format="%.1f",  help=METRIC_HELP["short_liquidations"],  key=f"moc_short_liq_{entry_date}")
+    cb_prem      = st.sidebar.number_input(METRIC_LABELS["coinbase_premium"],    value=_fv(existing.get("coinbase_premium")),    step=0.01,   format="%.4f",  help=METRIC_HELP["coinbase_premium"],    key=f"moc_cb_prem_{entry_date}")
+    etf_flow     = st.sidebar.number_input(METRIC_LABELS["etf_flow_cumulative"], value=_fv(existing.get("etf_flow_cumulative")), step=0.1,    format="%.2f",  help=METRIC_HELP["etf_flow_cumulative"], key=f"moc_etf_flow_{entry_date}")
 
     # ── Not ───────────────────────────────────────────────────────────────
-    notes = st.sidebar.text_area("Not (opsiyonel)", value=existing.get("notes") or "", height=60, key="moc_notes")
+    notes = st.sidebar.text_area("Not (opsiyonel)", value=existing.get("notes") or "", height=60, key=f"moc_notes_{entry_date}")
 
     # ── Kaydet butonu ─────────────────────────────────────────────────────
     col_save, col_clear = st.sidebar.columns(2)
@@ -1028,14 +1042,48 @@ def _render_manual_sidebar_form() -> None:
                 "etf_flow_cumulative": etf_flow   if etf_flow   != 0.0 else None,
                 "notes":               notes.strip() or None,
             }
-            save_entry(entry, entry_date)
-            st.sidebar.success(f"✓ {entry_date} kaydedildi")
+            ok = save_entry(entry, entry_date)
+            from services.onchain_manual import storage_status as _sts
+            sts = _sts()
+            if ok:
+                if sts["github_enabled"]:
+                    st.sidebar.success(f"✓ {entry_date} GitHub'a kaydedildi")
+                else:
+                    st.sidebar.warning(f"✓ {entry_date} geçici kaydedildi (GitHub token yok)")
+            else:
+                st.sidebar.error("GitHub yazma hatası — geçici kaydedildi")
             st.rerun()
     with col_clear:
         if st.button("🗑 Sil", use_container_width=True, key="moc_del_btn"):
             if delete_entry(entry_date):
                 st.sidebar.warning(f"{entry_date} silindi")
                 st.rerun()
+
+    # GitHub sync butonu
+    from services.onchain_manual import storage_status as _sts, reload_from_github as _reload
+    sts = _sts()
+    if sts["github_enabled"]:
+        st.sidebar.markdown(
+            f"<div style='font-family:var(--font-mono);font-size:0.60rem;"
+            f"color:var(--positive);margin:6px 0 2px'>✓ GitHub kalıcı depo aktif</div>"
+            f"<div style='font-family:var(--font-mono);font-size:0.58rem;"
+            f"color:var(--text-muted)'>{sts['github_repo']} · {sts['github_branch']}</div>",
+            unsafe_allow_html=True,
+        )
+        if st.sidebar.button("🔄 GitHub'dan yenile", use_container_width=True, key="moc_gh_reload"):
+            if _reload():
+                st.sidebar.success("✓ GitHub'dan yüklendi")
+                st.rerun()
+            else:
+                st.sidebar.error("GitHub bağlantısı başarısız")
+    else:
+        st.sidebar.markdown(
+            "<div style='font-family:var(--font-mono);font-size:0.60rem;"
+            "color:var(--warning);margin-top:6px'>⚠ GitHub token yok — veriler geçici</div>"
+            "<div style='font-family:var(--font-mono);font-size:0.58rem;"
+            "color:var(--text-muted)'>GITHUB_TOKEN + GITHUB_REPO env var ekle</div>",
+            unsafe_allow_html=True,
+        )
 
 
 # ─── Manuel mod: Dashboard render ────────────────────────────────────────────
@@ -1057,7 +1105,7 @@ def _signal_color(value: Optional[float], bull_above: Optional[float] = None,
     return "var(--text-primary)"
 
 
-def _render_manual_dashboard(entry: dict) -> None:
+def _render_manual_dashboard(entry: dict, sources: Optional[dict] = None, manual_date: Optional[str] = None) -> None:
     """Manuel girdi dict'inden on-chain dashboard paneli oluştur."""
 
     def _gm(key: str) -> Optional[float]:
@@ -1080,6 +1128,32 @@ def _render_manual_dashboard(entry: dict) -> None:
         f"</div>",
         unsafe_allow_html=True,
     )
+
+    # ── Kaynak şeridi: hangi alan API'den, hangisi manuel? ────────────────
+    if sources is not None:
+        _lbl = {**METRIC_LABELS, "btc_price": "BTC Fiyat"}
+        api_keys = [_lbl.get(k, k) for k, v in sources.items() if v == "api"]
+        man_keys = [_lbl.get(k, k).split(" — ")[0] for k, v in sources.items() if v == "manuel"]
+        a_dates  = entry.get("_auto_dates") or {}
+        a_asof   = max(a_dates.values()) if a_dates else None
+        today_s  = date.today().isoformat()
+        stale_chip = ""
+        if manual_date and manual_date < today_s:
+            stale_chip = (
+                f"<span style='color:var(--warning)'>⚠ Manuel kayıt {esc(manual_date)} tarihli "
+                f"(bugün girilmedi)</span>"
+            )
+        st.markdown(
+            f"<div style='font-family:var(--font-mono);font-size:0.64rem;line-height:1.7;"
+            f"padding:8px 12px;border-radius:var(--r-sm);border:1px solid var(--border);"
+            f"background:rgba(255,255,255,0.02);margin-bottom:10px;color:var(--text-muted)'>"
+            f"<span style='color:var(--accent)'>API</span> (Coin Metrics"
+            f"{', ' + esc(a_asof) if a_asof else ''}): "
+            f"{esc(', '.join(k.split(' (')[0] for k in api_keys)) or '—'}<br>"
+            f"<span style='color:var(--accent)'>MANUEL</span>: "
+            f"{esc(', '.join(man_keys)) or '—'} {stale_chip}</div>",
+            unsafe_allow_html=True,
+        )
 
     # ── Valuation paneli ──────────────────────────────────────────────────
     _section_header("Valuation Layer", "Valuation · Manuel Giriş")
@@ -1143,6 +1217,25 @@ def _render_manual_dashboard(entry: dict) -> None:
          _signal_color(sth_rpl, bull_above=0, bear_below=-5)),
     ]
     _render_metric_row(val_items, cols=4)
+
+    price_now = _gm("btc_price")
+    if price_now:
+        def _vs(base: Optional[float]):
+            if not base:
+                return "N/A", "", ""
+            d = (price_now / base - 1) * 100
+            return f"{d:+.1f}%", ("Fiyat üstte" if d >= 0 else "Fiyat altta"), \
+                   ("var(--positive)" if d >= 0 else "var(--negative)")
+        v_sth, l_sth, c_sth = _vs(sth_cb)
+        v_lth, l_lth, c_lth = _vs(lth_cb)
+        v_rp,  l_rp,  c_rp  = _vs(realized_p)
+        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+        _render_metric_row([
+            ("BTC Fiyat (API)",     _fmt_usd(price_now, 0), "Coin Metrics günlük", ""),
+            ("Fiyat vs STH Basis",  v_sth, l_sth, c_sth),
+            ("Fiyat vs LTH Basis",  v_lth, l_lth, c_lth),
+            ("Fiyat vs Realized",   v_rp,  l_rp,  c_rp),
+        ], cols=4)
 
     st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
 
@@ -1225,9 +1318,17 @@ def _render_manual_dashboard(entry: dict) -> None:
 
     # Coinbase Premium + ETF Flow
     st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+    def _cb_prem_label(v: Optional[float]) -> str:
+        if v is None:   return ""
+        if v > 0.10:    return "Güçlü ABD kurumsal alımı ↑"
+        if v > 0.01:    return "Pozitif — ABD spot talebi var"
+        if v >= -0.05:  return "Nötr"
+        if v >= -0.15:  return "Negatif — ABD satım baskısı"
+        return "Güçlü ABD satış baskısı ↓"
+
     inst_items = [
         ("Coinbase Premium", f"{cb_prem:+.4f}" if cb_prem is not None else "N/A",
-         "Pozitif = ABD kurumsal alımı",
+         _cb_prem_label(cb_prem),
          _signal_color(cb_prem, bull_above=0.01, bear_below=-0.05)),
         ("Kümülatif ETF Flow", f"${etf_flow:.1f}B" if etf_flow else "N/A",
          "USD milyar", ""),
@@ -1466,16 +1567,22 @@ def _compute_manual_score(entry: dict) -> tuple[int, dict[str, int], list[str], 
     real_p  = _g("realized_price")
     sth_cb  = _g("sth_cost_basis")
     lth_cb  = _g("lth_cost_basis")
-    # Realized Price skoru: Fiyat üstünde mi altında mı (proxy: STH basis vs realized)
-    if real_p and sth_cb:
-        if sth_cb > real_p * 1.10:
-            s = 75; pos.append(f"Realized Price: STH basis realized üstünde — piyasa kârlı yapı")
-        elif sth_cb > real_p:
-            s = 62
-        elif sth_cb > real_p * 0.90:
-            s = 40; neg.append(f"Realized Price: STH basis realized'a yakın — sıkışma")
+    price   = _g("btc_price")   # Coin Metrics API'den otomatik gelir
+    # Realized Price: fiyat realized üstünde mi? Mesafe çok açılırsa aşırı ısınma.
+    if real_p and price:
+        ratio = price / real_p
+        if ratio < 0.95:
+            s = 20; neg.append(f"Fiyat Realized Price'ın altında ({ratio:.2f}x) — piyasa toplamda zararda")
+        elif ratio < 1.0:
+            s = 35; neg.append(f"Fiyat Realized Price'a göre %{(1-ratio)*100:.0f} aşağıda — stres")
+        elif ratio < 1.2:
+            s = 55
+        elif ratio <= 2.4:
+            s = 75; pos.append(f"Fiyat Realized Price üstünde ({ratio:.2f}x) — yapıcı")
+        elif ratio <= 3.0:
+            s = 50; neg.append(f"Fiyat/Realized {ratio:.2f}x — mesafe açılıyor, dikkat")
         else:
-            s = 20; neg.append(f"Realized Price: STH basis realized altında — stres")
+            s = 20; neg.append(f"Fiyat/Realized {ratio:.2f}x — aşırı ısınma")
         a_scores.append((s, 0.20))
 
     layer_a = int(round(sum(s * w for s, w in a_scores) / sum(w for _, w in a_scores))) if a_scores else 50
@@ -1484,18 +1591,28 @@ def _compute_manual_score(entry: dict) -> tuple[int, dict[str, int], list[str], 
     # İç ağırlıklar: Cost Basis 35%, SOPR 35%, STH P&L 30%
     b_scores: list[tuple[float, float]] = []
 
-    # Cost Basis: fiyat proxy olarak STH basis kullanıyoruz
-    # LTH üstü = yapısal pozitif (+10), STH üstü = kısa vadeli pozitif (+8)
-    if sth_cb and lth_cb:
-        if sth_cb > lth_cb * 1.05:
-            # STH basis, LTH'nin belirgin üstünde → geç döngü / dikkat
-            s = 45; neg.append(f"STH basis LTH'nin belirgin üstünde — geç döngü sinyali")
-        elif sth_cb > lth_cb:
-            s = 75; pos.append(f"Fiyat > STH Cost Basis > LTH Cost Basis — sağlıklı holder yapısı")
-        elif sth_cb > lth_cb * 0.95:
-            s = 55
+    # Cost Basis: fiyat STH / LTH maliyet bazına göre nerede?
+    if price and (sth_cb or lth_cb):
+        above_sth = bool(sth_cb) and price >= sth_cb
+        above_lth = bool(lth_cb) and price >= lth_cb
+        if sth_cb and lth_cb:
+            if above_sth and above_lth:
+                s = 75; pos.append("Fiyat STH ve LTH maliyet bazının üstünde — sağlıklı holder yapısı")
+            elif above_lth:
+                gap = (sth_cb / price - 1) * 100
+                s = 45; neg.append(f"Fiyat STH cost basis'in %{gap:.0f} altında — kısa vadeli holder baskısı (LTH üstünde: yapı korunuyor)")
+            else:
+                s = 15; neg.append("Fiyat LTH cost basis'in altında — ağır holder stresi")
+        elif sth_cb:
+            if above_sth:
+                s = 70; pos.append("Fiyat STH cost basis üstünde")
+            else:
+                s = 35; neg.append("Fiyat STH cost basis altında — kısa vadeli holder baskısı")
         else:
-            s = 25; neg.append(f"STH basis LTH altında — kısa vadeli holder baskısı")
+            if above_lth:
+                s = 62; pos.append("Fiyat LTH cost basis üstünde — yapısal pozitif")
+            else:
+                s = 15; neg.append("Fiyat LTH cost basis altında — ağır holder stresi")
         b_scores.append((s, 0.35))
 
     sopr = _g("sopr")
@@ -1731,7 +1848,7 @@ def _compute_risk_flags(entry: dict) -> list[tuple[str, str]]:
     # Derivatives
     if funding and oi and funding > 0.04 and oi > 25:
         flags.append(("Long Overcrowding Risk", "var(--negative)"))
-    if funding and funding < -0.015 and sth_cb and lth_cb and sth_cb > lth_cb * 0.95:
+    if funding is not None and funding < -0.015:
         flags.append(("Short Squeeze Setup", "var(--positive)"))
     if long_liq and short_liq and (long_liq + short_liq) > 0:
         if long_liq / (long_liq + short_liq) > 0.70 and (long_liq + short_liq) > 80:
@@ -1750,8 +1867,11 @@ def _compute_risk_flags(entry: dict) -> list[tuple[str, str]]:
     # Holder stress
     if sopr and sopr < 0.97 and sth_rpl and sth_rpl < -10:
         flags.append(("Holder Stress / Capitulation", "var(--negative)"))
-    if sth_cb and lth_cb and sth_cb < lth_cb * 0.95:
+    price_ = _g("btc_price")
+    if price_ and sth_cb and price_ < sth_cb:
         flags.append(("STH Cost Basis Pressure", "var(--negative)"))
+    if price_ and lth_cb and price_ < lth_cb:
+        flags.append(("LTH Cost Basis Break", "var(--negative)"))
 
     # Overheated
     if nupl and nupl > 0.70:
@@ -1814,7 +1934,8 @@ def render_onchain_tab() -> None:
         '<div class="s-title">ON-CHAIN DASHBOARD</div>'
         '<div class="s-subtitle">'
         'Manuel girdi modu: CryptoQuant / Glassnode değerlerini sidebar\'dan girin. '
-        'Coin Metrics modu: GitHub CSV (2 haftadır güncelleme almayabilir).'
+        'Manuel modda boş bıraktığın alanlar Coin Metrics Community API\'den otomatik dolar. '
+        'Coin Metrics modu: tüm türetilmiş on-chain paneli (API → cache → CSV).'
         '</div>',
         unsafe_allow_html=True,
     )
@@ -1827,7 +1948,7 @@ def render_onchain_tab() -> None:
             "📊 Manuel Mod",
             value=True,
             help="Aktif: CryptoQuant/Glassnode değerlerini sidebar'dan gir. "
-                 "Pasif: Coin Metrics GitHub CSV (güncel olmayabilir).",
+                 "Pasif: Coin Metrics Community API ile tam on-chain paneli.",
             key="onchain_manual_mode",
         )
     with info_col:
@@ -1860,14 +1981,30 @@ def render_onchain_tab() -> None:
         _render_manual_sidebar_form()
 
         latest_entry = load_latest_entry()
-        if latest_entry is None:
+        all_e = load_all_entries()
+        manual_date = max(all_e.keys()) if all_e else None
+
+        # Otomatik katman: Coin Metrics Community API (cache'li, 1 saat)
+        auto_vals: dict = {}
+        auto_dates: dict = {}
+        try:
+            with st.spinner("Coin Metrics API verileri alınıyor…"):
+                _oc, _btc_r, _u, _c, _df_c = _load_and_compute(force_refresh=False)
+            auto_vals, auto_dates = auto_entry_from_computed(_df_c)
+            if not auto_vals:
+                st.warning("Coin Metrics API verisi alınamadı — yalnızca manuel girdiler kullanılıyor.")
+        except Exception as exc:  # noqa: BLE001
+            st.warning(f"Coin Metrics API verisi alınamadı: {exc}")
+
+        if latest_entry is None and not auto_vals:
             st.info(
-                "Henüz on-chain veri girilmedi. Sol sidebar'daki formu kullanarak "
-                "bugünün metriklerini kaydedin."
+                "Henüz on-chain veri yok. Sol sidebar'daki formdan değer girin "
+                "veya Coin Metrics API bağlantısını kontrol edin."
             )
             return
 
-        _render_manual_dashboard(latest_entry)
+        merged, sources = merge_auto_manual(latest_entry, auto_vals, auto_dates)
+        _render_manual_dashboard(merged, sources, manual_date)
 
         # Geçmiş kayıtlar
         st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
@@ -1895,7 +2032,7 @@ def render_onchain_tab() -> None:
     with ctrl_col:
         force_refresh = st.button(
             "🔄 Veriyi Yenile",
-            help="Coin Metrics GitHub'dan son CSV'leri indir (cache'i atla)",
+            help="Coin Metrics Community API'den güncel veriyi çek (cache'i atla)",
             use_container_width=True,
         )
 
@@ -1934,7 +2071,7 @@ def render_onchain_tab() -> None:
 
     if oc.regime == "UNAVAILABLE":
         st.error(
-            "On-chain veri şu an mevcut değil. GitHub erişimi başarısız "
+            "On-chain veri şu an mevcut değil. Coin Metrics API ve GitHub CSV erişimi başarısız "
             "ve lokal cache de bulunamadı. Manuel Mod'u aktifleştirerek devam edebilirsin."
         )
         if oc.warnings:
