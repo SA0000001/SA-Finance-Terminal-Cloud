@@ -129,6 +129,21 @@ def _now_utc() -> str:
 _API_CACHE_TTL_SEC = 6 * 3600   # API kaynaklı cache bu süreden eskiyse yeniden çekilir
 
 
+_API_MAX_DATA_LAG_DAYS = 2      # cache'teki son veri bundan eskiyse dosya yeni olsa da yenile
+
+
+def _cache_data_stale(path: Path) -> bool:
+    """Cache'in İÇERİĞİ bayat mı? (Eski kodun indirdiği bayat CSV'nin dosya zamanı yeni olabilir.)"""
+    try:
+        t = pd.read_csv(path, usecols=["time"], low_memory=False)["time"]
+        last = pd.to_datetime(t, errors="coerce").max()
+        if pd.isna(last):
+            return True
+        return (pd.Timestamp.now(tz="UTC").tz_localize(None).normalize() - last.normalize()).days > _API_MAX_DATA_LAG_DAYS
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _cache_age_sec(path: Path) -> float:
     try:
         return datetime.now().timestamp() - path.stat().st_mtime
@@ -164,6 +179,7 @@ def _fetch_one(
     if use_api and (
         force_refresh or not cache_path.exists()
         or _cache_age_sec(cache_path) > _API_CACHE_TTL_SEC
+        or _cache_data_stale(cache_path)
     ):
         cached = _load_cache(cache_path) if cache_path.exists() else None
         api_df = fetch_asset_daily(api_asset, api_metrics, cached)
