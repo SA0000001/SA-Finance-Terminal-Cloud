@@ -1,6 +1,6 @@
 """
 SA Finance Alpha Terminal — On-Chain Data Service
-Cache-backed Coin Metrics CSV fetcher for BTC, USDT and USDC.
+Coin Metrics Community API (primary) + GitHub CSV (last resort) for BTC, USDT, USDC.
 
 Cache policy:
   - First tries cache; returns source_status="cached" if fresh.
@@ -19,6 +19,8 @@ from typing import Optional
 
 import pandas as pd
 import requests
+
+from services.coinmetrics_api import BTC_METRICS, STABLE_METRICS, fetch_asset_daily
 
 LOGGER = logging.getLogger(__name__)
 
@@ -124,15 +126,31 @@ def _now_utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_API_CACHE_TTL_SEC = 6 * 3600   # API kaynaklı cache bu süreden eskiyse yeniden çekilir
+
+
+def _cache_age_sec(path: Path) -> float:
+    try:
+        return datetime.now().timestamp() - path.stat().st_mtime
+    except OSError:
+        return float("inf")
+
+
 def _fetch_one(
     url: str,
     cache_path: Path,
     required_cols: list[str],
     force_refresh: bool,
+    api_asset: Optional[str] = None,
+    api_metrics: Optional[list[str]] = None,
 ) -> OnchainDataResult:
     """
     Single-asset fetch with cache/fallback logic.
     Does NOT raise — always returns OnchainDataResult.
+
+    api_asset verilirse sıralama: Community API (artımlı) → cache → GitHub CSV.
+    GitHub CSV bayat olabildiği için, cache varken API başarısız olsa bile
+    CSV ile cache'in üzerine YAZILMAZ.
     """
     warnings: list[str] = []
     fetched_at = _now_utc()
@@ -141,7 +159,25 @@ def _fetch_one(
     df: Optional[pd.DataFrame] = None
     status = SOURCE_STATUS_UNAVAILABLE
 
-    if force_refresh or not cache_path.exists():
+    # ── Step 0: Coin Metrics Community API (artımlı) ───────────────────────
+    use_api = bool(api_asset and api_metrics)
+    if use_api and (
+        force_refresh or not cache_path.exists()
+        or _cache_age_sec(cache_path) > _API_CACHE_TTL_SEC
+    ):
+        cached = _load_cache(cache_path) if cache_path.exists() else None
+        api_df = fetch_asset_daily(api_asset, api_metrics, cached)
+        if api_df is not None and not api_df.empty:
+            df = api_df
+            status = SOURCE_STATUS_LIVE
+            _save_cache(cache_path, df)
+        else:
+            warnings.append("Coin Metrics Community API alınamadı; cache/CSV kullanılıyor.")
+
+    # GitHub CSV bayat olabilir: cache varken API'li akışta asla ona düşme.
+    csv_allowed = not (use_api and cache_path.exists())
+
+    if df is None and csv_allowed and (force_refresh or not cache_path.exists()):
         raw = _fetch_remote(url)
         if raw is not None:
             df = _parse_csv_text(raw)
@@ -196,19 +232,22 @@ def _fetch_one(
 def load_btc_onchain(force_refresh: bool = False) -> OnchainDataResult:
     """Load BTC Coin Metrics CSV with cache/fallback."""
     _ensure_cache_dir()
-    return _fetch_one(_BTC_URL, _BTC_CACHE, _BTC_REQUIRED_COLS, force_refresh)
+    return _fetch_one(_BTC_URL, _BTC_CACHE, _BTC_REQUIRED_COLS, force_refresh,
+                      api_asset="btc", api_metrics=BTC_METRICS)
 
 
 def load_usdt_onchain(force_refresh: bool = False) -> OnchainDataResult:
     """Load USDT Coin Metrics CSV with cache/fallback."""
     _ensure_cache_dir()
-    return _fetch_one(_USDT_URL, _USDT_CACHE, _STABLE_REQUIRED_COLS, force_refresh)
+    return _fetch_one(_USDT_URL, _USDT_CACHE, _STABLE_REQUIRED_COLS, force_refresh,
+                      api_asset="usdt", api_metrics=STABLE_METRICS)
 
 
 def load_usdc_onchain(force_refresh: bool = False) -> OnchainDataResult:
     """Load USDC Coin Metrics CSV with cache/fallback."""
     _ensure_cache_dir()
-    return _fetch_one(_USDC_URL, _USDC_CACHE, _STABLE_REQUIRED_COLS, force_refresh)
+    return _fetch_one(_USDC_URL, _USDC_CACHE, _STABLE_REQUIRED_COLS, force_refresh,
+                      api_asset="usdc", api_metrics=STABLE_METRICS)
 
 
 def load_all_onchain(force_refresh: bool = False) -> dict[str, OnchainDataResult]:
