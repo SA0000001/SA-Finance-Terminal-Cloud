@@ -216,6 +216,7 @@ def test_load_all_onchain_does_not_raise(tmp_path):
         patch("services.onchain_data._USDT_CACHE", tmp_path / "usdt.csv"),
         patch("services.onchain_data._USDC_CACHE", tmp_path / "usdc.csv"),
         patch("services.onchain_data._CACHE_DIR", tmp_path),
+        patch("services.onchain_data.fetch_asset_daily", return_value=None),  # ağ yok
     ):
         results = load_all_onchain(force_refresh=False)
 
