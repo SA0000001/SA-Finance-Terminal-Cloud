@@ -78,6 +78,7 @@ CI (`.github/workflows/ci.yml`) bu üç adımı çalıştırır; artık yeşil o
 - **İsteğe bağlı API anahtarları** (Streamlit Cloud → App settings → Secrets, kök seviyede):
   - `JINA_API_KEY` — TradingView kazıması `r.jina.ai` üzerinden; anahtarsız istekler paylaşılan IP'lerde 429 alıyor. Ücretsiz anahtar limiti yükseltir.
   - `CRYPTOCOMPARE_API_KEY` — CryptoCompare haber uç noktası anahtarsız istekleri reddedebiliyor.
+- **SSR eşleşme uyarısı:** Artık yalnızca son 30 günde USDT/USDC tarihleri eşleşmezse çıkar. USDC verisinin 2018 sonunda başlamasından kaynaklanan ~1450 günlük tarihsel fark uyarı sayılmaz (güncel SSR'yi etkilemez).
 - USDT.D önbelleği 30 sn → 300 sn (değer zaten 300 sn'de stale sayılıyordu; Jina çağrısı 10 kat azaldı).
 
 ## Yapılmayanlar / doğrulama gerektirenler

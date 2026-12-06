@@ -103,6 +103,28 @@ def test_sa24_usdc_one_day_lag_does_not_spike_ssr():
     assert abs(ssr_lag / ssr_full - 1) < 0.02
 
 
+def _ssr_warnings(usdt, usdc) -> list[str]:
+    warnings: list[str] = []
+    _compute_metrics(_btc_df(len(usdt)), usdt, usdc, warnings, [])
+    return [w for w in warnings if w.startswith("SSR")]
+
+
+def test_ssr_no_warning_when_usdc_history_simply_starts_later():
+    # USDT 400 gün, USDC yalnızca son 100 gün: eski tarih farkı uyarı değildir.
+    usdt = _stable(400, 80e9)
+    usdc = usdt.iloc[300:].assign(CapMrktCurUSD=30e9)
+    assert _ssr_warnings(usdt, usdc) == []
+
+
+def test_ssr_warns_for_recent_gaps_only():
+    usdt = _stable(400, 80e9)
+    usdc = _stable(400, 30e9).drop(index=[395, 397])  # son 30 günde 2 eksik gün
+    warnings = _ssr_warnings(usdt, usdc)
+    assert len(warnings) == 1 and "son 30 günde 2 gün" in warnings[0]
+    old_gap = _stable(400, 30e9).drop(index=[50, 51, 52])  # eski boşluk
+    assert _ssr_warnings(usdt, old_gap) == []
+
+
 # ── SA-26: takvim günü trendleri ve duplicate ─────────────────────────────────
 
 

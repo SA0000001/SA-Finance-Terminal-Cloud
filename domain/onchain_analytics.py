@@ -21,6 +21,23 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+# SSR eşleşme uyarısı yalnızca bu pencere içindeki boşluklar için verilir. USDT verisi ~2014'ten,
+# USDC ~2018 sonundan başlar; aradaki ~1450 gün doğal fark, güncel değeri etkilemez.
+SSR_GAP_WINDOW_DAYS = 30
+
+
+def _recent_ssr_gap_days(usdt_m: pd.DataFrame, usdc_m: pd.DataFrame) -> int:
+    """Son SSR_GAP_WINDOW_DAYS gün içinde yalnızca bir stablecoin serisinin bulunduğu gün sayısı."""
+    usdt_days = set(pd.to_datetime(usdt_m.dropna(subset=["_usdt"])["time"]).dt.normalize())
+    usdc_days = set(pd.to_datetime(usdc_m.dropna(subset=["_usdc"])["time"]).dt.normalize())
+    if not usdt_days or not usdc_days:
+        return 0
+    latest = max(max(usdt_days), max(usdc_days))
+    cutoff = latest - pd.Timedelta(days=SSR_GAP_WINDOW_DAYS - 1)
+    overlap_start = max(min(usdt_days), min(usdc_days), cutoff)
+    return sum(1 for day in usdt_days ^ usdc_days if day >= overlap_start)
+
+
 # ── Regime thresholds ─────────────────────────────────────────────────────────
 _SCORE_START = 50
 _REGIME_SUPPORTIVE = 65
@@ -198,10 +215,11 @@ def _compute_metrics(
             usdc_m["_usdc"] = safe_numeric(usdc_m["_usdc"])
             merged = usdt_m.dropna(subset=["_usdt"]).merge(usdc_m.dropna(subset=["_usdc"]), on="time", how="inner")
             merged["_stable_total"] = merged["_usdt"] + merged["_usdc"]
-            dropped_days = max(len(usdt_m), len(usdc_m)) - len(merged)
-            if dropped_days > 0:
+            recent_gaps = _recent_ssr_gap_days(usdt_m, usdc_m)
+            if recent_gaps > 0:
                 warnings.append(
-                    f"SSR: USDT/USDC tarihleri {dropped_days} günde eşleşmedi; yalnızca ortak günler kullanıldı."
+                    f"SSR: son {SSR_GAP_WINDOW_DAYS} günde {recent_gaps} gün USDT/USDC verisi eşleşmedi; "
+                    "o günler SSR'ye katılmadı."
                 )
             if "time" in out.columns:
                 out = out.merge(merged[["time", "_stable_total"]], on="time", how="left")
