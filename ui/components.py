@@ -176,9 +176,17 @@ def render_health_bar(health_summary: dict):
     ok    = health_summary.get("healthy_sources", 0)
     fail  = len(health_summary.get("failed_sources", []))
     stale = len(health_summary.get("stale_sources", []))
+    backup = len(health_summary.get("fallback_sources", {}))
+    backup_pill = (
+        f'<span class="h-pill h-yedek" title="Birincil kaynak düştü, veri yedek kaynaktan geldi">'
+        f'<span class="h-dot h-dot-yedek"></span>Yedek {backup}</span>'
+        if backup
+        else ""
+    )
     st.markdown(
         f'<div class="health-rail">'
         f'<span class="h-pill h-ok"><span class="h-dot h-dot-ok"></span>OK {ok}</span>'
+        f"{backup_pill}"
         f'<span class="h-pill h-fail"><span class="h-dot h-dot-fail"></span>Fail {fail}</span>'
         f'<span class="h-pill h-stale"><span class="h-dot h-dot-stale"></span>Stale {stale}</span>'
         f'</div>',

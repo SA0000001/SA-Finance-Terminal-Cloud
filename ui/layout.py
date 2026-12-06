@@ -74,17 +74,24 @@ def render_page_header(last_updated: str, health_summary: dict, brief: dict, pre
 
 # --- STATUS HUB ??????????????????????????????????????????????????????????????
 
+def _issue_rows(health_summary: dict) -> list[dict]:
+    """Dikkat isteyen kaynaklar: OK ve YEDEK (veri yedekten geldi) hariç."""
+    return [r for r in health_summary.get("rows", []) if r.get("Durum") not in ("OK", "YEDEK")]
+
+
+def _fallback_note_html(health_summary: dict) -> str:
+    backups = health_summary.get("fallback_sources", {}) or {}
+    if not backups:
+        return ""
+    names = ", ".join(sorted(backups))
+    return (
+        "<div style='font-size:0.72rem;color:var(--text-muted);margin:2px 0 6px'>"
+        f"{len(backups)} kaynak yedekten geliyor (veri eksik değil): {_html.escape(names)}</div>"
+    )
+
+
 def render_status_hub(last_updated: str, health_summary: dict, alerts: list[dict], analytics: dict):
-    _TV_FALLBACK_SOURCES = {
-        "TradingView Commodities",
-        "TradingView FX",
-        "TradingView Indices",
-    }
-    issue_rows  = [
-        r for r in health_summary.get("rows", [])
-        if r.get("Durum") != "OK"
-        and normalize_health_cell(r.get("Kaynak")) not in _TV_FALLBACK_SOURCES
-    ]
+    issue_rows  = _issue_rows(health_summary)
     scores      = analytics["scores"]
     issue_count = len(issue_rows)
     alert_count = len(alerts)
@@ -246,16 +253,7 @@ def render_sidebar(data, brief, last_updated: str, health_summary: dict, prefere
         # ?? Operasyon Merkezi (status hub) ????????????????????????????????????
         scores      = (analytics or {}).get("scores", {})
         confidence  = scores.get("confidence", "-") if scores else "-"
-        _TV_FALLBACK_SOURCES = {
-            "TradingView Commodities",
-            "TradingView FX",
-            "TradingView Indices",
-        }
-        issue_rows  = [
-            r for r in health_summary.get("rows", [])
-            if r.get("Durum") != "OK"
-            and normalize_health_cell(r.get("Kaynak")) not in _TV_FALLBACK_SOURCES
-        ]
+        issue_rows  = _issue_rows(health_summary)
         issue_count = len(issue_rows)
         alert_count = len(alerts)
 
@@ -265,7 +263,8 @@ def render_sidebar(data, brief, last_updated: str, health_summary: dict, prefere
             f'<span style="font-size:0.7rem;color:var(--text-muted)">Alarmlar <strong style="color:var(--text-primary)">{alert_count}</strong></span>'
             f'<span style="font-size:0.7rem;color:var(--text-muted)">Sorunlar <strong style="color:{"var(--negative)" if issue_count else "var(--positive)"}">{issue_count}</strong></span>'
             f'<span style="font-size:0.7rem;color:var(--text-muted)">Sinyal uyumu <strong style="color:var(--text-primary)">{confidence}/100</strong></span>'
-            f'</div>',
+            f'</div>'
+            f'{_fallback_note_html(health_summary)}',
             unsafe_allow_html=True,
         )
 

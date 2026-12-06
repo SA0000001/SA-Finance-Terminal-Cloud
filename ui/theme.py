@@ -354,6 +354,7 @@ header[data-testid="stHeader"] {
 .h-ok    { border-color: rgba(50,217,140,0.38); color: var(--positive); }
 .h-fail  { border-color: rgba(255,95,114,0.38);  color: var(--negative); }
 .h-stale { border-color: rgba(240,192,80,0.38);  color: var(--warning); }
+.h-yedek, .h-partial { border-color: rgba(82,200,255,0.38); color: var(--accent, #52c8ff); }
 
 .h-dot {
     width: 5px; height: 5px;
@@ -363,6 +364,7 @@ header[data-testid="stHeader"] {
 .h-dot-ok    { background: var(--positive); }
 .h-dot-fail  { background: var(--negative); }
 .h-dot-stale { background: var(--warning); }
+.h-dot-yedek { background: var(--accent, #52c8ff); }
 
 /* ─── STATUS HUB ────────────────────────────────────────────────────────── */
 .status-hub {

@@ -214,6 +214,15 @@ _FONT_MONO  = "IBM Plex Mono, Courier New, monospace"
 # Default line colour palette (cycles for multi-series charts)
 _LINE_COLORS = [_C_ACCENT, _C_POSITIVE, _C_NEGATIVE, _C_WARNING, _C_MUTED]
 
+# Tooltip: koyu zemin, açık yazı (kontrast ~13:1). Tüm grafikler bunu kullanır.
+_HOVERLABEL = dict(
+    bgcolor="rgba(8,20,34,0.96)",
+    bordercolor=_C_BORDER,
+    namelength=-1,
+    align="left",
+    font=dict(family=_FONT_MONO, size=11, color=_C_TEXT_PRI),
+)
+
 # Pretty display name map (internal col → legend label)
 _COL_LABELS: dict[str, str] = {
     "PriceUSD":                 "BTC Price",
@@ -272,8 +281,15 @@ def _plotly_layout(title: str, height: int) -> dict:
             zeroline=False,
             tickfont=dict(family=_FONT_MONO, size=9, color=_C_MUTED),
             tickformat="%b %Y",
+            hoverformat="%d %b %Y",
             linecolor="rgba(100,140,185,0.18)",
             showline=True,
+            showspikes=True,
+            spikemode="across",
+            spikesnap="cursor",
+            spikethickness=1,
+            spikedash="dot",
+            spikecolor="rgba(191,206,221,0.45)",
         ),
         yaxis=dict(
             showgrid=True,
@@ -293,18 +309,10 @@ def _plotly_layout(title: str, height: int) -> dict:
             tickfont=dict(family=_FONT_MONO, size=9, color=_C_MUTED),
             showline=False,
         ),
-        hovermode="x",
-        hoverlabel=dict(
-            bgcolor="rgb(255,255,255)",
-            bordercolor="rgb(82,200,255)",
-            namelength=-1,
-            align="left",
-            font=dict(
-                family="IBM Plex Mono, Courier New, monospace",
-                size=11,
-                color="rgb(238,243,250)",
-            ),
-        ),
+        # Tek, koyu zeminli tooltip: tarih başlıkta, tüm seriler alt alta.
+        # (Eskiden beyaz zemin + açık renk yazı vardı; değerler okunmuyordu.)
+        hovermode="x unified",
+        hoverlabel=_HOVERLABEL,
     )
 
 
@@ -373,16 +381,7 @@ def _oc_chart(
             mode="lines",
             line=dict(color=color, width=1.5),
             yaxis=yaxis,
-            hovertemplate=f"<b>{label}</b>: %{{y:.4f}}<extra></extra>",
-            hoverlabel=dict(
-                bgcolor="rgb(255,255,255)",
-                bordercolor=color,
-                font=dict(
-                    family="IBM Plex Mono, Courier New, monospace",
-                    size=11,
-                    color="rgb(238,243,250)",
-                ),
-            ),
+            hovertemplate=f"{label}: <b>%{{y:,.4~f}}</b><extra></extra>",
         )
         if fill_first and i == 0:
             trace_kwargs["fill"] = "tozeroy"
@@ -433,33 +432,23 @@ def _oc_dual_axis_chart(
         mode="lines",
         line=dict(color=_C_ACCENT, width=1.8),
         yaxis="y1",
-        hovertemplate=f"<b>{_COL_LABELS.get(col_primary, col_primary)}</b>: $%{{y:,.0f}}<extra></extra>",
-        hoverlabel=dict(
-            bgcolor="rgb(255,255,255)",
-            bordercolor=_C_ACCENT,
-            font=dict(family="IBM Plex Mono, Courier New, monospace", size=11, color="rgb(238,243,250)"),
-        ),
+        hovertemplate=f"{_COL_LABELS.get(col_primary, col_primary)}: <b>$%{{y:,.0f}}</b><extra></extra>",
     ))
 
-    # Secondary (right axis)
+    # İkinci seri aynı (USD) eksende: ayrı eksen, kesişimleri yanlış gösteriyordu.
     if col_secondary in available:
         fig.add_trace(go.Scatter(
             x=chart_df["time"], y=chart_df[col_secondary],
             name=_COL_LABELS.get(col_secondary, col_secondary),
             mode="lines",
             line=dict(color=_C_POSITIVE, width=1.4, dash="dot"),
-            yaxis="y2",
-            hovertemplate=f"<b>{_COL_LABELS.get(col_secondary, col_secondary)}</b>: $%{{y:,.0f}}<extra></extra>",
-            hoverlabel=dict(
-                bgcolor="rgb(255,255,255)",
-                bordercolor=_C_POSITIVE,
-                font=dict(family="IBM Plex Mono, Courier New, monospace", size=11, color="rgb(238,243,250)"),
-            ),
+            yaxis="y1",
+            hovertemplate=f"{_COL_LABELS.get(col_secondary, col_secondary)}: <b>$%{{y:,.0f}}</b><extra></extra>",
         ))
-        layout["yaxis2"] = dict(
-            overlaying="y", side="right", showgrid=False,
-            zeroline=False, tickfont=dict(family=_FONT_MONO, size=9, color=_C_POSITIVE),
-        )
+    layout.pop("yaxis2", None)
+    layout["yaxis"]["tickprefix"] = "$"
+    layout["yaxis"]["tickformat"] = "~s"
+    layout["yaxis"]["automargin"] = True
 
     fig.update_layout(**layout)
     st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})

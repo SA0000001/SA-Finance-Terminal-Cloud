@@ -5,6 +5,8 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+from domain.source_fallbacks import covering_fallback
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -197,35 +199,35 @@ def _format_error_for_display(source: str, error: str | None) -> str:
     return text
 
 
-_TV_FALLBACK_SOURCES = {
-    "TradingView Commodities",
-    "TradingView FX",
-    "TradingView Indices",
-}
-
-
 def build_health_summary(health_state: dict[str, dict]) -> dict:
+    """Kaynak sağlık özeti.
+
+    Birincil kaynak düşüp yedeği (domain.source_fallbacks) veriyi getirdiyse durum
+    "YEDEK" olur ve arıza sayılmaz; yalnızca yedeği de olmayan kaynaklar FAIL'dir.
+    """
     entries = []
     stale_sources = []
     failed_sources = []
+    fallback_sources: dict[str, str] = {}
 
     for source in sorted(health_state):
         entry = dict(health_state[source])
         status = "OK"
+        error_text = _format_error_for_display(source, entry.get("error", ""))
         if entry.get("ok") and entry.get("partial") and not entry.get("stale"):
             status = "PARTIAL"
         if entry.get("stale"):
             status = "STALE"
             stale_sources.append(source)
         elif not entry.get("ok"):
-            status = "FAIL"
-            # TV fallback'lar yfinance ile karşılanıyor; sorun sayılmaz
-            if source not in _TV_FALLBACK_SOURCES:
+            fallback = covering_fallback(source, health_state)
+            if fallback:
+                status = "YEDEK"
+                fallback_sources[source] = fallback
+                error_text = f"Birincil kaynak yanıt vermedi; veri {fallback} üzerinden geldi."
+            else:
+                status = "FAIL"
                 failed_sources.append(source)
-
-        # TV fallback FAIL satırlarını tablodan da gizle
-        if status == "FAIL" and source in _TV_FALLBACK_SOURCES:
-            continue
 
         entries.append(
             {
@@ -233,7 +235,7 @@ def build_health_summary(health_state: dict[str, dict]) -> dict:
                 "Durum": status,
                 "Gecikme": f"{entry['latency_ms']:.0f} ms" if entry.get("latency_ms") is not None else "-",
                 "Son basarili": _format_timestamp(entry.get("last_success_at")),
-                "Hata": _format_error_for_display(source, entry.get("error", "")),
+                "Hata": error_text,
             }
         )
 
@@ -242,6 +244,7 @@ def build_health_summary(health_state: dict[str, dict]) -> dict:
         "healthy_sources": sum(1 for item in entries if item["Durum"] == "OK"),
         "partial_sources": [item["Kaynak"] for item in entries if item["Durum"] == "PARTIAL"],
         "failed_sources": failed_sources,
+        "fallback_sources": fallback_sources,
         "stale_sources": stale_sources,
         "rows": entries,
     }

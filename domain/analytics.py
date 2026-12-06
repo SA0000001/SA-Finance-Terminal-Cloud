@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
 from domain.parsers import parse_number
+from domain.source_fallbacks import split_failures
 from domain.thresholds import (
     DAILY_CHANGE_SIGMA_PCT,
     DEFAULT_DAILY_CHANGE_SIGMA_PCT,
@@ -1431,7 +1432,9 @@ def _health_entries(data: dict) -> dict:
 
 
 def _failed_sources(data: dict) -> list[str]:
-    return sorted(source for source, entry in _health_entries(data).items() if not entry.get("ok"))
+    """Yedeği de olmayan (veri hiç gelmeyen) kaynaklar; yedekten gelenler arıza sayılmaz."""
+    failed, _covered = split_failures(_health_entries(data))
+    return failed
 
 
 def _source_timestamp_span_seconds(data: dict) -> float:
@@ -1463,7 +1466,7 @@ def _collect_validation_warnings(data: dict, payload: dict) -> list[str]:
     warnings = list(data.get("_score_warnings", []))
     failed = _failed_sources(data)
     if failed:
-        warnings.append(f"Data health failures: {', '.join(failed)}.")
+        warnings.append(f"Veri gelmeyen kaynaklar (yedek de yok): {', '.join(failed)}.")
     span_seconds = _source_timestamp_span_seconds(data)
     if span_seconds > 900:
         warnings.append(f"Source timestamp span is {span_seconds:.0f}s; same-session comparability is reduced.")

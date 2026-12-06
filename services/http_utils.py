@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -42,6 +43,20 @@ def redact_secrets(value) -> str:
     return _SECRET_QUERY_RE.sub(r"\1[redacted]", str(value))
 
 
+def _with_provider_auth(url: str, headers: dict | None) -> dict | None:
+    """r.jina.ai için JINA_API_KEY varsa Authorization ekler.
+
+    Anahtarsız Jina istekleri en düşük güven havuzunda; Streamlit Cloud'un paylaşılan
+    IP'lerinde hızla 429 alıyor. Ücretsiz anahtar (jina.ai) limiti ciddi biçimde yükseltir.
+    """
+    api_key = os.getenv("JINA_API_KEY", "").strip()
+    if not api_key or "r.jina.ai" not in url:
+        return headers
+    merged = dict(headers or {})
+    merged.setdefault("Authorization", f"Bearer {api_key}")
+    return merged
+
+
 def _latency_ms(start_time: float) -> float:
     return (time.perf_counter() - start_time) * 1000
 
@@ -49,6 +64,7 @@ def _latency_ms(start_time: float) -> float:
 def safe_fetch_json(source: str, url: str, *, timeout: int = 10, headers: dict | None = None) -> FetchResponse:
     session = requests.Session()
     session.trust_env = False
+    headers = _with_provider_auth(url, headers)
     started = time.perf_counter()
     last_exc: Exception | None = None
 
@@ -98,7 +114,7 @@ def safe_fetch_text(
 ) -> FetchResponse:
     session = requests.Session()
     session.trust_env = False
-    request_headers = dict(headers or {})
+    request_headers = dict(_with_provider_auth(url, headers) or {})
     if accept:
         request_headers["Accept"] = accept
 

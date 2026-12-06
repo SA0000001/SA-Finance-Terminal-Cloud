@@ -1,5 +1,7 @@
+import html
 import json
 import math
+import os
 import re
 import ssl
 import string
@@ -938,7 +940,9 @@ def _load_fred_series(*, series_id: str, api_key: str, limit: int, source: str):
     return safe_fetch_json(source, url, timeout=6)
 
 
-@_cache_data_headless_safe(ttl=FAST_TTL)
+# TradingView sayfası r.jina.ai üzerinden kazınıyor; 30 sn'lik önbellek anahtarsız Jina
+# limitini hızla tüketiyordu. Değer zaten 300 sn'de "stale" sayılıyor → önbellek 300 sn.
+@_cache_data_headless_safe(ttl=MARKET_TTL)
 def fetch_live_usdt_d():
     health = HealthRecorder()
     result = {"USDT_D": PLACEHOLDER, "USDT_D_SOURCE": PLACEHOLDER}
@@ -1815,75 +1819,7 @@ def _legacy_veri_motoru(fred_api_key=""):
             },
         )
 
-    coindesk_response = None
-    try:
-        coindesk_response = safe_fetch_text(
-            "CoinDesk News",
-            "https://www.coindesk.com/arc/outboundfeeds/rss/",
-            timeout=8,
-            headers=HEADERS,
-            accept=TEXT_ACCEPT,
-        )
-        titles = re.findall(r"<title><!\[CDATA\[(.*?)\]\]></title>", coindesk_response.payload)[1:11]
-        links = re.findall(r"<link>(https://www\.coindesk\.com.*?)</link>", coindesk_response.payload)[:10]
-        dates = re.findall(r"<pubDate>(.*?)</pubDate>", coindesk_response.payload)[:10]
-        if not titles:
-            raise ValueError("CoinDesk RSS is empty")
-
-        data["NEWS"] = [
-            {
-                "title": title,
-                "url": links[i] if i < len(links) else "#",
-                "source": "CoinDesk",
-                "time": dates[i][:16] if i < len(dates) else "",
-            }
-            for i, title in enumerate(titles)
-        ]
-        health.success("CoinDesk News", coindesk_response.latency_ms, stale_after_seconds=1800)
-    except FetchError as exc:
-        _record_fetch_error(health, "CoinDesk News", exc, stale_after_seconds=1800)
-        data["NEWS"] = []
-    except (TypeError, ValueError) as exc:
-        _record_parse_error(
-            health,
-            "CoinDesk News",
-            exc,
-            latency_ms=coindesk_response.latency_ms if coindesk_response else None,
-            stale_after_seconds=1800,
-        )
-        data["NEWS"] = []
-
-    if not data.get("NEWS"):
-        cryptocompare_response = None
-        try:
-            cryptocompare_response = safe_fetch_json(
-                "CryptoCompare News",
-                "https://min-api.cryptocompare.com/data/v2/news/?lang=EN&sortOrder=latest&limit=10",
-                timeout=6,
-                headers=HEADERS,
-            )
-            data["NEWS"] = [
-                {
-                    "title": news["title"],
-                    "url": news["url"],
-                    "source": news["source_info"]["name"],
-                    "time": pd.Timestamp(news["published_on"], unit="s").strftime("%d %b %H:%M"),
-                }
-                for news in cryptocompare_response.payload["Data"][:10]
-            ]
-            health.success("CryptoCompare News", cryptocompare_response.latency_ms, stale_after_seconds=1800)
-        except FetchError as exc:
-            _record_fetch_error(health, "CryptoCompare News", exc, stale_after_seconds=1800)
-            data["NEWS"] = []
-        except DATA_PARSE_EXCEPTIONS as exc:
-            _record_parse_error(
-                health,
-                "CryptoCompare News",
-                exc,
-                latency_ms=cryptocompare_response.latency_ms if cryptocompare_response else None,
-                stale_after_seconds=1800,
-            )
-            data["NEWS"] = []
+    data["NEWS"] = _fetch_news(health)
 
     data["_health"] = _merge_health_maps(health.export(), usdt_health)
     return data
@@ -2455,77 +2391,109 @@ def _fetch_sentiment_snapshot():
             },
         )
 
-    coindesk_response = None
-    try:
-        coindesk_response = safe_fetch_text(
-            "CoinDesk News",
-            "https://www.coindesk.com/arc/outboundfeeds/rss/",
-            timeout=8,
-            headers=HEADERS,
-            accept=TEXT_ACCEPT,
-        )
-        titles = re.findall(r"<title><!\[CDATA\[(.*?)\]\]></title>", coindesk_response.payload)[1:11]
-        links = re.findall(r"<link>(https://www\.coindesk\.com.*?)</link>", coindesk_response.payload)[:10]
-        dates = re.findall(r"<pubDate>(.*?)</pubDate>", coindesk_response.payload)[:10]
-        if not titles:
-            raise ValueError("CoinDesk RSS is empty")
-        data["NEWS"] = [
-            {
-                "title": title,
-                "url": links[i] if i < len(links) else "#",
-                "source": "CoinDesk",
-                "time": dates[i][:16] if i < len(dates) else "",
-            }
-            for i, title in enumerate(titles)
-        ]
-        health.success("CoinDesk News", coindesk_response.latency_ms, stale_after_seconds=1800)
-    except FetchError as exc:
-        _record_fetch_error(health, "CoinDesk News", exc, stale_after_seconds=1800)
-        data["NEWS"] = []
-    except (TypeError, ValueError) as exc:
-        _record_parse_error(
-            health,
-            "CoinDesk News",
-            exc,
-            latency_ms=coindesk_response.latency_ms if coindesk_response else None,
-            stale_after_seconds=1800,
-        )
-        data["NEWS"] = []
-
-    if not data.get("NEWS"):
-        cryptocompare_response = None
-        try:
-            cryptocompare_response = safe_fetch_json(
-                "CryptoCompare News",
-                "https://min-api.cryptocompare.com/data/v2/news/?lang=EN&sortOrder=latest&limit=10",
-                timeout=6,
-                headers=HEADERS,
-            )
-            data["NEWS"] = [
-                {
-                    "title": news["title"],
-                    "url": news["url"],
-                    "source": news["source_info"]["name"],
-                    "time": pd.Timestamp(news["published_on"], unit="s").strftime("%d %b %H:%M"),
-                }
-                for news in cryptocompare_response.payload["Data"][:10]
-            ]
-            health.success("CryptoCompare News", cryptocompare_response.latency_ms, stale_after_seconds=1800)
-        except FetchError as exc:
-            _record_fetch_error(health, "CryptoCompare News", exc, stale_after_seconds=1800)
-            data["NEWS"] = []
-        except DATA_PARSE_EXCEPTIONS as exc:
-            _record_parse_error(
-                health,
-                "CryptoCompare News",
-                exc,
-                latency_ms=cryptocompare_response.latency_ms if cryptocompare_response else None,
-                stale_after_seconds=1800,
-            )
-            data["NEWS"] = []
+    data["NEWS"] = _fetch_news(health)
 
     data["_health"] = health.export()
     return data
+
+
+# ── Haberler: CoinDesk RSS → CryptoCompare → Cointelegraph RSS ───────────────
+# Streamlit Cloud'un paylaşılan IP'leri CoinDesk'te sık 429 alıyor; CryptoCompare ise
+# anahtarsız istekleri reddedebiliyor. Bu yüzden üç kaynak sırayla denenir.
+_RSS_ITEM_RE = re.compile(r"<item\b.*?</item>", re.DOTALL | re.IGNORECASE)
+
+
+def _rss_tag(item: str, tag: str) -> str:
+    match = re.search(rf"<{tag}\b[^>]*>(.*?)</{tag}>", item, re.DOTALL | re.IGNORECASE)
+    if not match:
+        return ""
+    value = match.group(1).strip()
+    if value.startswith("<![CDATA[") and value.endswith("]]>"):
+        value = value[9:-3]
+    return html.unescape(value).strip()
+
+
+def parse_rss_items(payload: str, source: str, limit: int = 10) -> list[dict]:
+    """RSS <item> bloklarından başlık/link/tarih çıkarır (CDATA'lı veya düz)."""
+    items = []
+    for block in _RSS_ITEM_RE.findall(payload or "")[:limit]:
+        title = _rss_tag(block, "title")
+        if not title:
+            continue
+        items.append(
+            {
+                "title": title,
+                "url": _rss_tag(block, "link") or "#",
+                "source": source,
+                "time": _rss_tag(block, "pubDate")[:16],
+            }
+        )
+    return items
+
+
+def _fetch_rss_news(health: HealthRecorder, source: str, url: str, label: str) -> list[dict]:
+    response = None
+    try:
+        response = safe_fetch_text(source, url, timeout=8, headers=HEADERS, accept=TEXT_ACCEPT)
+        items = parse_rss_items(response.payload, label)
+        if not items:
+            raise ValueError(f"{label} RSS is empty")
+        health.success(source, response.latency_ms, stale_after_seconds=1800)
+        return items
+    except FetchError as exc:
+        _record_fetch_error(health, source, exc, stale_after_seconds=1800)
+    except (TypeError, ValueError) as exc:
+        _record_parse_error(
+            health, source, exc, latency_ms=response.latency_ms if response else None, stale_after_seconds=1800
+        )
+    return []
+
+
+def _fetch_cryptocompare_news(health: HealthRecorder) -> list[dict]:
+    headers = dict(HEADERS)
+    api_key = os.getenv("CRYPTOCOMPARE_API_KEY", "").strip()
+    if api_key:
+        headers["authorization"] = f"Apikey {api_key}"
+    response = None
+    try:
+        response = safe_fetch_json(
+            "CryptoCompare News",
+            "https://min-api.cryptocompare.com/data/v2/news/?lang=EN&sortOrder=latest&limit=10",
+            timeout=6,
+            headers=headers,
+        )
+        items = [
+            {
+                "title": news["title"],
+                "url": news["url"],
+                "source": news["source_info"]["name"],
+                "time": pd.Timestamp(news["published_on"], unit="s").strftime("%d %b %H:%M"),
+            }
+            for news in response.payload["Data"][:10]
+        ]
+        if not items:
+            raise ValueError("CryptoCompare news is empty")
+        health.success("CryptoCompare News", response.latency_ms, stale_after_seconds=1800)
+        return items
+    except FetchError as exc:
+        _record_fetch_error(health, "CryptoCompare News", exc, stale_after_seconds=1800)
+    except DATA_PARSE_EXCEPTIONS as exc:
+        _record_parse_error(
+            health,
+            "CryptoCompare News",
+            exc,
+            latency_ms=response.latency_ms if response else None,
+            stale_after_seconds=1800,
+        )
+    return []
+
+
+def _fetch_news(health: HealthRecorder) -> list[dict]:
+    return (
+        _fetch_rss_news(health, "CoinDesk News", "https://www.coindesk.com/arc/outboundfeeds/rss/", "CoinDesk")
+        or _fetch_cryptocompare_news(health)
+        or _fetch_rss_news(health, "Cointelegraph News", "https://cointelegraph.com/rss", "Cointelegraph")
+    )
 
 
 @_cache_data_headless_safe(ttl=SENTIMENT_TTL)

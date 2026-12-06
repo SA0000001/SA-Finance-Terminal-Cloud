@@ -69,6 +69,17 @@ CI (`.github/workflows/ci.yml`) bu üç adımı çalıştırır; artık yeşil o
 - Tüm sekmelerin üstündeki global karar çubuğu kaldırıldı (karar artık Terminal'deki kartta); sayfa başlığındaki tekrar eden skor çipleri ve "long bias · breakout entry" playbook satırı çıkarıldı.
 - "Güven" etiketi her yerde **"Sinyal uyumu"** oldu (skor kararın güvenilirliğini değil, sinyallerin uyumunu ölçer). Karar "Uygun" ve uyum düşükken kartta uyarı satırı çıkar; karar mantığı değişmedi — güven kapısı ancak tarihsel doğrulamadan sonra değerlendirilmeli.
 - Detay panellerindeki İngilizce etiketler Türkçeleştirildi. Sekme yapısı (6 sekme) bu turda değişmedi.
+
+## Canlı ortam düzeltmeleri (Streamlit Cloud)
+- **Grafik tooltip'leri:** On-Chain grafiklerinde beyaz zemin üstüne açık renk yazı vardı (okunmuyordu). Artık tek, koyu zeminli birleşik tooltip (`hovermode="x unified"`): üstte tarih, altında tüm seriler; dikey kılavuz çizgisi.
+- **Fiyat + Realized Price grafiği tek eksende:** İki USD serisi ayrı y-eksenlerindeydi; çizgilerin kesişimi yanıltıcıydı. Şimdi ortak `$` ekseni.
+- **Yedek kaynak kuralı (`domain/source_fallbacks.py`):** Birincil kaynak (TradingView Market Cap / USDT.D / Indices / FX / Commodities, haber kaynakları) düşüp yedeği (CoinGecko, Coinpaprika, yFinance, diğer haber kaynağı) veriyi getirdiyse durum **YEDEK** olur, arıza sayılmaz. Sağlık barı, kenar çubuğu, veri kalitesi bandı ve telemetri aynı listeyi kullanır (önceden bar "Fail 4", bant 7 kaynak gösteriyordu). Uyarı metni Türkçe: "Veri gelmeyen kaynaklar (yedek de yok)".
+- **Haberler:** CoinDesk RSS → CryptoCompare → **Cointelegraph RSS** (yeni üçüncü yedek). İki kopya halindeki haber kodu tek `_fetch_news` fonksiyonunda birleşti; RSS ayrıştırma `<item>` bazlı.
+- **İsteğe bağlı API anahtarları** (Streamlit Cloud → App settings → Secrets, kök seviyede):
+  - `JINA_API_KEY` — TradingView kazıması `r.jina.ai` üzerinden; anahtarsız istekler paylaşılan IP'lerde 429 alıyor. Ücretsiz anahtar limiti yükseltir.
+  - `CRYPTOCOMPARE_API_KEY` — CryptoCompare haber uç noktası anahtarsız istekleri reddedebiliyor.
+- USDT.D önbelleği 30 sn → 300 sn (değer zaten 300 sn'de stale sayılıyordu; Jina çağrısı 10 kat azaldı).
+
 ## Yapılmayanlar / doğrulama gerektirenler
 - **Kalibrasyon:** Eşikler hâlâ sezgisel; walk-forward / tarihsel doğrulama yapılmadı (rapor Adım 4).
 - **SA-28** OKX taker alan sırası `[ts, sellVol, buyVol]` varsayıldı (`OKX_TAKER_*_INDEX`); canlı API ile doğrulanmalı.
