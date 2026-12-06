@@ -137,11 +137,15 @@ def test_send_daily_bulletin_rolls_back_and_sends_failure_note(monkeypatch):
         if len(sent) == 1:
             return {"message_id": 101}
         if len(sent) == 2:
-            raise RuntimeError('Telegram sendMessage failed: {"ok":false,"error_code":400,"description":"Bad Request: message is too long"}')
+            raise RuntimeError(
+                'Telegram sendMessage failed: {"ok":false,"error_code":400,"description":"Bad Request: message is too long"}'
+            )
         return {"message_id": 999}
 
     monkeypatch.setattr(notify, "send_telegram_text", fake_send)
-    monkeypatch.setattr(notify, "delete_telegram_message", lambda token, chat_id, message_id: deleted.append(message_id) or True)
+    monkeypatch.setattr(
+        notify, "delete_telegram_message", lambda token, chat_id, message_id: deleted.append(message_id) or True
+    )
 
     with pytest.raises(RuntimeError, match="message is too long"):
         send_daily_bulletin(

@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 
 import requests
 
 # Retry ayarları
-_RETRY_COUNT = 3          # toplam deneme sayısı
-_RETRY_BACKOFF = [1, 3]   # 1. retry öncesi 1s, 2. retry öncesi 3s bekle
+_RETRY_COUNT = 3  # toplam deneme sayısı
+_RETRY_BACKOFF = [1, 3]  # 1. retry öncesi 1s, 2. retry öncesi 3s bekle
 _RETRYABLE_STATUS = {429, 500, 502, 503, 504}  # retry yapılacak HTTP kodları
 
 LOGGER = logging.getLogger("sa_finance_terminal.data")
@@ -30,6 +31,15 @@ class FetchError(RuntimeError):
         super().__init__(message)
         self.source = source
         self.latency_ms = latency_ms
+
+
+# SA-48: requests.HTTPError mesajı tam URL'yi (ve dolayısıyla api_key gibi sorgu parametrelerini) içerir.
+_SECRET_QUERY_RE = re.compile(r"([?&](?:api_key|apikey|token|access_token|key|secret)=)[^&\s'\"]+", re.IGNORECASE)
+
+
+def redact_secrets(value) -> str:
+    """Log ve hata metinlerindeki gizli sorgu parametrelerini maskeler."""
+    return _SECRET_QUERY_RE.sub(r"\1[redacted]", str(value))
 
 
 def _latency_ms(start_time: float) -> float:
@@ -62,25 +72,25 @@ def safe_fetch_json(source: str, url: str, *, timeout: int = 10, headers: dict |
             LOGGER.warning("%s timed out (attempt %d)", source, attempt + 1)
             last_exc = exc
         except requests.HTTPError as exc:
-            LOGGER.warning("%s HTTP error (attempt %d): %s", source, attempt + 1, exc)
+            LOGGER.warning("%s HTTP error (attempt %d): %s", source, attempt + 1, redact_secrets(exc))
             last_exc = exc
             if exc.response is not None and exc.response.status_code not in _RETRYABLE_STATUS:
                 break  # 404 gibi kalıcı hatalar için retry yapma
         except requests.ConnectionError as exc:
-            LOGGER.warning("%s connection error (attempt %d): %s", source, attempt + 1, exc)
+            LOGGER.warning("%s connection error (attempt %d): %s", source, attempt + 1, redact_secrets(exc))
             last_exc = exc
         except requests.RequestException as exc:
-            LOGGER.warning("%s request error (attempt %d): %s", source, attempt + 1, exc)
+            LOGGER.warning("%s request error (attempt %d): %s", source, attempt + 1, redact_secrets(exc))
             last_exc = exc
             break
         except ValueError as exc:
-            LOGGER.warning("%s invalid JSON (attempt %d): %s", source, attempt + 1, exc)
-            raise FetchError(source, f"Invalid JSON: {exc}", _latency_ms(started)) from exc
+            LOGGER.warning("%s invalid JSON (attempt %d): %s", source, attempt + 1, redact_secrets(exc))
+            raise FetchError(source, redact_secrets(f"Invalid JSON: {exc}"), _latency_ms(started)) from None
 
     session.close()
     latency = _latency_ms(started)
     LOGGER.error("%s failed after %d attempts (%.0f ms)", source, _RETRY_COUNT, latency)
-    raise FetchError(source, f"Failed after {_RETRY_COUNT} attempts: {last_exc}", latency) from last_exc
+    raise FetchError(source, redact_secrets(f"Failed after {_RETRY_COUNT} attempts: {last_exc}"), latency) from None
 
 
 def safe_fetch_text(
@@ -114,19 +124,19 @@ def safe_fetch_text(
             LOGGER.warning("%s timed out (attempt %d)", source, attempt + 1)
             last_exc = exc
         except requests.HTTPError as exc:
-            LOGGER.warning("%s HTTP error (attempt %d): %s", source, attempt + 1, exc)
+            LOGGER.warning("%s HTTP error (attempt %d): %s", source, attempt + 1, redact_secrets(exc))
             last_exc = exc
             if exc.response is not None and exc.response.status_code not in _RETRYABLE_STATUS:
                 break
         except requests.ConnectionError as exc:
-            LOGGER.warning("%s connection error (attempt %d): %s", source, attempt + 1, exc)
+            LOGGER.warning("%s connection error (attempt %d): %s", source, attempt + 1, redact_secrets(exc))
             last_exc = exc
         except requests.RequestException as exc:
-            LOGGER.warning("%s request error (attempt %d): %s", source, attempt + 1, exc)
+            LOGGER.warning("%s request error (attempt %d): %s", source, attempt + 1, redact_secrets(exc))
             last_exc = exc
             break
 
     session.close()
     latency = _latency_ms(started)
     LOGGER.error("%s failed after %d attempts (%.0f ms)", source, _RETRY_COUNT, latency)
-    raise FetchError(source, f"Failed after {_RETRY_COUNT} attempts: {last_exc}", latency) from last_exc
+    raise FetchError(source, redact_secrets(f"Failed after {_RETRY_COUNT} attempts: {last_exc}"), latency) from None

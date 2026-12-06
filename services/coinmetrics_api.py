@@ -12,6 +12,7 @@ Tasarım:
     çeker (artımlı güncelleme); yoksa tüm geçmişi çeker.
   - Hiçbir koşulda raise etmez; hata → None (çağıran taraf fallback yapar).
 """
+
 from __future__ import annotations
 
 import logging
@@ -28,20 +29,33 @@ BASE_URL = "https://community-api.coinmetrics.io/v4"
 
 # BTC için panelin / analytics'in kullandığı günlük metrikler.
 BTC_METRICS: list[str] = [
-    "PriceUSD", "CapMrktCurUSD", "CapMVRVCur", "SplyCur", "IssTotUSD",
-    "FeeTotNtv", "TxCnt", "TxTfrCnt", "AdrActCnt", "AdrBalCnt", "HashRate",
-    "FlowInExNtv", "FlowOutExNtv", "SplyExNtv",
-    "ROI30d", "ROI1yr", "volume_reported_spot_usd_1d",
+    "PriceUSD",
+    "CapMrktCurUSD",
+    "CapMVRVCur",
+    "SplyCur",
+    "IssTotUSD",
+    "FeeTotNtv",
+    "TxCnt",
+    "TxTfrCnt",
+    "AdrActCnt",
+    "AdrBalCnt",
+    "HashRate",
+    "FlowInExNtv",
+    "FlowOutExNtv",
+    "SplyExNtv",
+    "ROI30d",
+    "ROI1yr",
+    "volume_reported_spot_usd_1d",
 ]
 STABLE_METRICS: list[str] = ["CapMrktCurUSD"]
 
-_FIRST_DATE      = "2009-01-03"
-_OVERLAP_DAYS    = 7        # artımlı çekimde geri bindirme (son günler revize olabilir)
-_CHUNK           = 12       # istek başına metrik sayısı (URL kısa kalsın)
-_PAGE_SIZE       = 10000
-_TIMEOUT         = 30
-_MAX_RETRIES     = 3
-_RETRY_SLEEP_SEC = 6.5      # Community limit: 10 istek / 6 sn
+_FIRST_DATE = "2009-01-03"
+_OVERLAP_DAYS = 7  # artımlı çekimde geri bindirme (son günler revize olabilir)
+_CHUNK = 12  # istek başına metrik sayısı (URL kısa kalsın)
+_PAGE_SIZE = 10000
+_TIMEOUT = 30
+_MAX_RETRIES = 3
+_RETRY_SLEEP_SEC = 6.5  # Community limit: 10 istek / 6 sn
 
 
 def _get_json(url: str, params: Optional[dict] = None) -> Optional[dict]:
@@ -98,8 +112,8 @@ def _fetch_chunk(asset: str, metrics: list[str], start_time: str) -> Optional[pd
         if payload is None:
             return None
         rows.extend(payload.get("data") or [])
-        url    = payload.get("next_page_url")
-        params = None            # next_page_url sorguyu zaten içerir
+        url = payload.get("next_page_url")
+        params = None  # next_page_url sorguyu zaten içerir
         guard += 1
     if not rows:
         return pd.DataFrame(columns=["time", *metrics])
@@ -133,7 +147,8 @@ def fetch_asset_daily(
     start = _FIRST_DATE
     base: Optional[pd.DataFrame] = None
     if (
-        cached_df is not None and not cached_df.empty
+        cached_df is not None
+        and not cached_df.empty
         and "time" in cached_df.columns
         and all(m in cached_df.columns for m in metrics)
     ):
@@ -144,7 +159,7 @@ def fetch_asset_daily(
 
     merged: Optional[pd.DataFrame] = None
     for i in range(0, len(metrics), _CHUNK):
-        part = _fetch_chunk(asset, metrics[i:i + _CHUNK], start)
+        part = _fetch_chunk(asset, metrics[i : i + _CHUNK], start)
         if part is None:
             return None
         merged = part if merged is None else merged.merge(part, on="time", how="outer")

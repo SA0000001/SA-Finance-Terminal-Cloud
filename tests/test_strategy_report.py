@@ -121,10 +121,34 @@ def _sample_context():
             "invalidate_conditions": ["ETF flow zayiflarsa tez bozulur."],
             "watch_next": ["ETF akisi", "DXY", "Funding"],
             "factors": [
-                {"label": "Liquidity", "score": 72, "delta_7d": 4, "primary_support": "ETF akislari", "primary_risk": "USDT.D"},
-                {"label": "Volatility", "score": 69, "delta_7d": 2, "primary_support": "VIX seviyesi", "primary_risk": "BTC 24s oynaklik"},
-                {"label": "Positioning", "score": 64, "delta_7d": 1, "primary_support": "Funding dengesi", "primary_risk": "Open interest"},
-                {"label": "Composite Participation", "score": 58, "delta_7d": -1, "primary_support": "Crypto Breadth", "primary_risk": "Macro Breadth"},
+                {
+                    "label": "Liquidity",
+                    "score": 72,
+                    "delta_7d": 4,
+                    "primary_support": "ETF akislari",
+                    "primary_risk": "USDT.D",
+                },
+                {
+                    "label": "Volatility",
+                    "score": 69,
+                    "delta_7d": 2,
+                    "primary_support": "VIX seviyesi",
+                    "primary_risk": "BTC 24s oynaklik",
+                },
+                {
+                    "label": "Positioning",
+                    "score": 64,
+                    "delta_7d": 1,
+                    "primary_support": "Funding dengesi",
+                    "primary_risk": "Open interest",
+                },
+                {
+                    "label": "Composite Participation",
+                    "score": 58,
+                    "delta_7d": -1,
+                    "primary_support": "Crypto Breadth",
+                    "primary_risk": "Macro Breadth",
+                },
             ],
             "participation": {
                 "score": 58,

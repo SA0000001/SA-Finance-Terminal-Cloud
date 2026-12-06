@@ -43,8 +43,17 @@ from ui.components import (
     render_health_bar,
     render_info_panel,
     render_market_brief,
+    safe_external_url,
 )
 from ui.layout import normalize_health_cell, render_page_header, render_sidebar
+from ui.overview import (
+    FACTOR_LABELS_TR,
+    OVERVIEW_CSS,
+    decision_card_html,
+    factor_strip_html,
+    levels_html,
+    load_regime_history,
+)
 from ui.onchain_tab import render_onchain_tab
 from ui.theme import TERMINAL_CSS
 
@@ -174,9 +183,10 @@ def breadth_quality_label(factor: dict) -> str:
 
 
 def score_delta_meta(delta_7d: int) -> tuple[str, str]:
-    if delta_7d > 1:  return f"7g +{delta_7d}", "fc-delta-up"
-    if delta_7d < -1: return f"7g {delta_7d}", "fc-delta-down"
-    return "7g 0", "fc-delta-flat"
+    # SA-37: Bu deger 7 gunluk tarihsel fark degil, anlik trend sinyalinden turetilir.
+    if delta_7d > 1:  return f"Trend +{delta_7d}", "fc-delta-up"
+    if delta_7d < -1: return f"Trend {delta_7d}", "fc-delta-down"
+    return "Trend 0", "fc-delta-flat"
 
 
 def build_positioning_emphasis(factor: dict, brief: dict) -> tuple[str, str]:
@@ -378,13 +388,34 @@ def render_breadth_surface(title: str, factor: dict, rows, *, kicker: str, note:
 
 # ─── REGIME / SCORE PANEL ────────────────────────────────────────────────────
 
+def render_data_quality_banner(analytics: dict) -> None:
+    """SA-04: Veri kalitesi skor panelinin ustunde gorunur sekilde gosterilir."""
+    quality = analytics.get("data_quality") or {}
+    level = quality.get("level", "ok")
+    if level == "ok" and not quality.get("warnings"):
+        return
+    details = list(quality.get("critical_alerts") or []) + list(quality.get("warnings") or [])
+    body = quality.get("headline") or "Veri kalitesi uyarisi"
+    coverage = quality.get("data_coverage")
+    if coverage is not None:
+        body = f"{body} · Veri kapsami %{coverage}"
+    if details:
+        body += "\n\n" + "\n".join(f"- {item}" for item in details[:6])
+    if level == "critical":
+        st.error(body)
+    else:
+        st.warning(body)
+
+
 def render_score_panel(analytics: dict):
     scores = analytics["scores"]
+    regime_available = scores.get("available", True)
+    overall_text = f"{scores['overall']}/100" if regime_available else "—"
 
     # Contribution bars
     contrib_html = "".join(
         f'<div class="contrib-row">'
-        f'<div class="contrib-label">{esc(f["label"])}</div>'
+        f'<div class="contrib-label">{esc(FACTOR_LABELS_TR.get(f["key"], f["label"]))}</div>'
         f'<div class="contrib-bar-track"><div class="contrib-bar-fill" style="width:{f["score"]}%"></div></div>'
         f'<div class="contrib-pts">{f["contribution"]:.1f} pt</div>'
         f'</div>'
@@ -401,9 +432,9 @@ def render_score_panel(analytics: dict):
     cues_html = "".join(
         f"<div class='cue-chip'><span>{esc(lbl)}</span><strong>{esc(val)}</strong></div>"
         for lbl, val in [
-            ("Dominant Driver", scores["dominant_driver"]),
-            ("Weakest Link",    scores["weakest_driver"]),
-            ("Confidence",      f"{scores['confidence']}/100"),
+            ("Ana sürücü", scores["dominant_driver"]),
+            ("Zayıf halka", scores["weakest_driver"]),
+            ("Sinyal uyumu", f"{scores['confidence']}/100"),
         ]
     )
 
@@ -411,6 +442,7 @@ def render_score_panel(analytics: dict):
     factor_cards = ""
     for f in scores["factors"]:
         delta_text, delta_cls = score_delta_meta(f["delta_7d"])
+        factor_score_text = f"{f['score']}/100" if f.get("available", True) else "— · Veri yok"
         drivers_html = "".join(f"<div class='fc-driver'>{esc(d)}</div>" for d in f["drivers"])
 
         # "Neden bu skor?" — primary_support ve primary_risk zaten var
@@ -444,9 +476,9 @@ def render_score_panel(analytics: dict):
 
         factor_cards += (
             f'<div class="factor-card">'
-            f'<div class="fc-head"><span class="fc-name">{esc(f["label"])}</span><span class="fc-weight">Weight {f["weight_pct"]}%</span></div>'
+            f'<div class="fc-head"><span class="fc-name">{esc(FACTOR_LABELS_TR.get(f["key"], f["label"]))}</span><span class="fc-weight">Ağırlık %{f["weight_pct"]}</span></div>'
             f'<div class="fc-score-row">'
-            f'<div class="fc-score">{f["score"]}/100</div>'
+            f'<div class="fc-score">{factor_score_text}</div>'
             f'<div class="fc-delta {delta_cls}">{delta_text}</div>'
             f'</div>'
             f'<div class="fc-copy">{esc(f["summary"])}</div>'
@@ -461,20 +493,20 @@ def render_score_panel(analytics: dict):
     with left_col:
         st.markdown(
             f'<div class="regime-hero">'
-            f'<div class="s-kicker">Risk Engine · Rejim Haritası</div>'
+            f'<div class="s-kicker">Rejim haritası</div>'
             f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-top:4px">'
             f'<div>'
-            f'<div class="s-title" style="font-size:0.86rem;font-weight:500;color:var(--text-muted)">Overall Regime Score</div>'
-            f'<div class="regime-score-num">{scores["overall"]}/100</div>'
+            f'<div class="s-title" style="font-size:0.86rem;font-weight:500;color:var(--text-muted)">Genel rejim skoru</div>'
+            f'<div class="regime-score-num">{overall_text}</div>'
             f'</div>'
             f'<div class="regime-overlay-badge">{esc(scores["overlay"])}</div>'
             f'</div>'
             f'<div class="regime-band-copy">{esc(scores["regime_band"])}. Dominant sürücü {esc(scores["dominant_driver"])}; en zayıf halka {esc(scores["weakest_driver"])}.</div>'
             f'<div class="cue-row">{cues_html}</div>'
             f'<div class="regime-stats-row">'
-            f'<div class="rstat"><span class="rstat-label">Base Score</span><span class="rstat-value">{scores["base_score"]}/100</span></div>'
-            f'<div class="rstat"><span class="rstat-label">Fragility Penalty</span><span class="rstat-value">−{scores["penalty"]}</span></div>'
-            f'<div class="rstat"><span class="rstat-label">Confidence</span><span class="rstat-value">{scores["confidence"]}/100 · {esc(scores["confidence_label"])}</span></div>'
+            f'<div class="rstat"><span class="rstat-label">Ham skor</span><span class="rstat-value">{scores["base_score"]}/100</span></div>'
+            f'<div class="rstat"><span class="rstat-label">Kırılganlık cezası</span><span class="rstat-value">−{scores["penalty"]}</span></div>'
+            f'<div class="rstat"><span class="rstat-label">Sinyal uyumu</span><span class="rstat-value">{scores["confidence"]}/100 · {esc(scores["confidence_label"])}</span></div>'
             f'</div>'
             f'<div class="contrib-list">{contrib_html}</div>'
             f'</div>',
@@ -484,7 +516,7 @@ def render_score_panel(analytics: dict):
     with right_col:
         st.markdown(
             f'<div class="frag-panel">'
-            f'<div class="s-kicker">Fragility Overlay</div>'
+            f'<div class="s-kicker">Kırılganlık</div>'
             f'<div class="frag-score">{scores["fragility"]["score"]}/100</div>'
             f'<div class="frag-label">{esc(scores["fragility"]["label"])}</div>'
             f'<div class="s-subtitle" style="margin-top:10px">Rejim skoru yüksek olsa da fragility ayrı okunur. Yüksek fragility, geniş tabanlı sağlıklı ortam garantisi değildir.</div>'
@@ -515,10 +547,10 @@ def render_command_surface(data: dict, brief: dict, analytics: dict, alerts: lis
     stat_html = "".join(
         f'<div class="cs-stat"><span class="cs-stat-label">{esc(lbl)}</span><span class="cs-stat-value">{esc(val)}</span></div>'
         for lbl, val in [
-            ("Current Bias",     scores["bias"]),
-            ("Focus Level",      brief["focus"]["title"]),
-            ("Dominant Driver",  scores["dominant_driver"]),
-            ("Weakest Link",     scores["weakest_driver"]),
+            ("Mevcut eğilim",   scores["bias"]),
+            ("Odak",            brief["focus"]["title"]),
+            ("Ana sürücü",      scores["dominant_driver"]),
+            ("Zayıf halka",     scores["weakest_driver"]),
         ]
     )
     matters_html    = "".join(f"<div class='cs-item'>{esc(i)}</div>" for i in what_matters)
@@ -528,16 +560,16 @@ def render_command_surface(data: dict, brief: dict, analytics: dict, alerts: lis
     st.markdown(
         f'<div class="command-surface">'
         f'<div>'
-        f'<div class="s-kicker">Decision Layer · Komuta Yüzeyi</div>'
+        f'<div class="s-kicker">Komuta yüzeyi</div>'
         f'<div class="cs-title">{esc(scores["overlay"])}</div>'
         f'<div class="cs-copy">{esc(scores["summary"])} Bugünün tezi: {esc(brief["regime"]["title"])}, {esc(brief["liquidity"]["title"])}, {esc(brief["positioning"]["title"])} birlikte okunmalı.</div>'
         f'</div>'
         f'<div class="cs-stat-grid">{stat_html}</div>'
         f'<div class="cs-cols">'
-        f'<div class="cs-block"><div class="cs-block-title">What Matters Now</div><div class="cs-list">{matters_html}</div></div>'
-        f'<div class="cs-block"><div class="cs-block-title">Invalidate If</div><div class="cs-list">{invalidate_html}</div></div>'
+        f'<div class="cs-block"><div class="cs-block-title">Şu an önemli olan</div><div class="cs-list">{matters_html}</div></div>'
+        f'<div class="cs-block"><div class="cs-block-title">Görüşü bozar</div><div class="cs-list">{invalidate_html}</div></div>'
         f'</div>'
-        f'<div class="cs-block"><div class="cs-block-title">Watch Next</div><div class="cs-list">{watch_html}</div></div>'
+        f'<div class="cs-block"><div class="cs-block-title">Sıradaki kontroller</div><div class="cs-list">{watch_html}</div></div>'
         f'</div>',
         unsafe_allow_html=True,
     )
@@ -552,10 +584,10 @@ def render_scenario_matrix(analytics: dict):
     )
     st.markdown(
         f'<div class="surface surface-sm">'
-        f'<div class="s-kicker">Execution Map · Senaryo Matrisi</div>'
-        f'<div class="s-title" style="font-size:1rem">Trigger → Follow-through</div>'
+        f'<div class="s-kicker">Senaryo matrisi</div>'
+        f'<div class="s-title" style="font-size:1rem">Tetik → takip</div>'
         f'<div class="s-subtitle">Sonraki hareketin hangi koşullarda teyit edildiğini gösterir.</div>'
-        f'<table class="matrix-table"><thead><tr><th>Senaryo</th><th>Trigger</th><th>Takip Sinyali</th></tr></thead>'
+        f'<table class="matrix-table"><thead><tr><th>Senaryo</th><th>Tetik</th><th>Takip sinyali</th></tr></thead>'
         f'<tbody>{rows_html}</tbody></table>'
         f'</div>',
         unsafe_allow_html=True,
@@ -588,12 +620,12 @@ def render_catalyst_stream(data: dict, analytics: dict, alerts: list[dict], heal
 
     st.markdown(
         f'<div class="catalyst-stream">'
-        f'<div class="s-kicker">Catalyst Stream · Katalizör Akışı</div>'
+        f'<div class="s-kicker">Katalizör akışı</div>'
         f'<div class="s-title" style="font-size:1rem">Bugün neyi izliyoruz?</div>'
         f'<div class="s-subtitle">Tetikleyiciler ve data sağlığı özeti. Detaylı health → Status Hub.</div>'
         f'<div class="cs-stream-cols">'
-        f'<div class="cs-block"><div class="cs-block-title">Active Alerts</div><div class="cs-list">{alert_html}</div></div>'
-        f'<div class="cs-block"><div class="cs-block-title">Next Checkpoints</div><div class="cs-list">{watch_html}</div></div>'
+        f'<div class="cs-block"><div class="cs-block-title">Aktif alarmlar</div><div class="cs-list">{alert_html}</div></div>'
+        f'<div class="cs-block"><div class="cs-block-title">Sıradaki kontroller</div><div class="cs-list">{watch_html}</div></div>'
         f'</div>'
         f'</div>',
         unsafe_allow_html=True,
@@ -710,7 +742,7 @@ def render_ai_report(client, data, brief, analytics, alerts, health_summary, rep
 
 # ─── TAB: TERMINAL (OVERVIEW) ─────────────────────────────────────────────────
 
-def render_decision_bar(analytics: dict) -> None:
+def render_decision_bar(analytics: dict, *, show_verdict: bool = True) -> None:
     """
     Terminal sekmesinin en üstüne sabitlenen karar çubuğu.
     EVET / DİKKAT / HAYIR  +  MQS  +  EWS  +  bileşen barları.
@@ -774,14 +806,9 @@ def render_decision_bar(analytics: dict) -> None:
     mqs_bars = comp_bars_html(mqs.get("components", []))
     ews_bars = comp_bars_html(ews.get("components", []))
 
-    html_parts = [
-        "<div style='display:grid;grid-template-columns:auto 1fr 1fr auto;gap:16px;"
-        "align-items:stretch;padding:18px 22px;margin:0 0 14px 0;"
-        "border-radius:var(--r-lg);border:1px solid " + c_border + ";"
-        "background:linear-gradient(135deg,rgba(8,15,26,0.97) 0%,rgba(10,20,34,0.97) 100%);"
-        "box-shadow:0 0 0 1px " + c_border + ",var(--shadow-md)'>",
-
-        # Karar bloğu
+    # Özet sekmesindeki karar kartı kararı zaten gösteriyor; detayda yalnızca MQS/EWS/aksiyon kalır.
+    grid_cols = "auto 1fr 1fr auto" if show_verdict else "repeat(auto-fit,minmax(220px,1fr))"
+    verdict_block = (
         "<div style='display:flex;flex-direction:column;justify-content:center;"
         "padding:12px 20px;border-radius:var(--r-md);"
         "background:" + c_bg + ";border:1px solid " + c_border + ";"
@@ -792,7 +819,17 @@ def render_decision_bar(analytics: dict) -> None:
         + esc(v_text) + "</div>"
         "<div style='font-family:var(--font-mono);font-size:0.66rem;color:" + c_text + ";"
         "opacity:0.7;margin-top:4px;letter-spacing:0.06em'>" + esc(v_en) + "</div>"
-        "</div>",
+        "</div>"
+    ) if show_verdict else ""
+
+    html_parts = [
+        "<div style='display:grid;grid-template-columns:" + grid_cols + ";gap:16px;"
+        "align-items:stretch;padding:18px 22px;margin:0 0 14px 0;"
+        "border-radius:var(--r-lg);border:1px solid " + c_border + ";"
+        "background:linear-gradient(135deg,rgba(8,15,26,0.97) 0%,rgba(10,20,34,0.97) 100%);"
+        "box-shadow:0 0 0 1px " + c_border + ",var(--shadow-md)'>",
+
+        verdict_block,
 
         # MQS bloğu
         "<div style='padding:12px 14px;border-radius:var(--r-md);"
@@ -801,7 +838,7 @@ def render_decision_bar(analytics: dict) -> None:
         "<div>"
         "<div style='font-family:var(--font-mono);font-size:0.62rem;letter-spacing:0.16em;"
         "text-transform:uppercase;color:var(--accent)'>MQS</div>"
-        "<div style='font-size:0.76rem;color:var(--text-muted);margin-top:1px'>Market Quality Score</div>"
+        "<div style='font-size:0.76rem;color:var(--text-muted);margin-top:1px'>Piyasa kalitesi</div>"
         "</div>"
         "<div style='text-align:right'>"
         "<div style='font-size:1.6rem;font-weight:800;letter-spacing:-0.06em;color:#fff;line-height:1'>"
@@ -819,7 +856,7 @@ def render_decision_bar(analytics: dict) -> None:
         "<div>"
         "<div style='font-family:var(--font-mono);font-size:0.62rem;letter-spacing:0.16em;"
         "text-transform:uppercase;color:var(--accent)'>EWS</div>"
-        "<div style='font-size:0.76rem;color:var(--text-muted);margin-top:1px'>Execution Window Score</div>"
+        "<div style='font-size:0.76rem;color:var(--text-muted);margin-top:1px'>İşlem penceresi</div>"
         "</div>"
         "<div style='text-align:right'>"
         "<div style='font-size:1.6rem;font-weight:800;letter-spacing:-0.06em;color:#fff;line-height:1'>"
@@ -834,7 +871,7 @@ def render_decision_bar(analytics: dict) -> None:
         "<div style='display:flex;flex-direction:column;justify-content:space-between;"
         "padding:12px 14px;border-radius:var(--r-md);"
         "border:1px solid var(--border);background:rgba(255,255,255,0.022);"
-        "min-width:200px;max-width:260px'>"
+        "min-width:200px'>"
         "<div>"
         "<div style='font-family:var(--font-mono);font-size:0.62rem;letter-spacing:0.12em;"
         "text-transform:uppercase;color:var(--text-muted);margin-bottom:6px'>Aksiyon</div>"
@@ -853,102 +890,56 @@ def render_decision_bar(analytics: dict) -> None:
 
 
 
+REPORT_ARCHIVE_DIR = os.path.join("reports", "archive")
+
+
 def render_overview_tab(data, brief, analytics, alerts, health_summary):
-    scores   = analytics["scores"]
-    factors  = {f["key"]: f for f in scores["factors"]}
-    part     = scores["participation"]
-    m_bread  = part["subfactors"]["macro"]
-    c_bread  = part["subfactors"]["crypto"]
-    p_gap    = abs(m_bread["score"] - c_bread["score"])
-    pos_band, pos_kind = build_positioning_emphasis(factors["positioning"], brief)
-    ex_copy, ex_ctx, ex_badge, ex_kind = build_execution_bridge(scores, brief)
+    """Özet: tek karar + gerekçe, faktör şeridi, seviyeler; hesap detayları açılır bölümlerde."""
+    scores = analytics["scores"]
+    part = scores["participation"]
+    m_bread = part["subfactors"]["macro"]
+    c_bread = part["subfactors"]["crypto"]
 
-    # Hero zone: two columns — regime + command
-    left, right = st.columns([1.15, 0.85])
-    with left:
+    st.markdown(OVERVIEW_CSS, unsafe_allow_html=True)
+    render_data_quality_banner(analytics)
+    st.markdown(
+        decision_card_html(analytics, history=load_regime_history(REPORT_ARCHIVE_DIR)),
+        unsafe_allow_html=True,
+    )
+    st.markdown(factor_strip_html(scores, data), unsafe_allow_html=True)
+    st.markdown(levels_html(data, scores), unsafe_allow_html=True)
+
+    with st.expander("Nasıl hesaplandı? · ağırlıklar, katkılar, MQS/EWS, kırılganlık"):
+        render_decision_bar(analytics, show_verdict=False)
         render_score_panel(analytics)
-    with right:
+        st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
+        b_left, b_right = st.columns(2)
+        with b_left:
+            render_breadth_surface(
+                "Hisse katılımı", m_bread,
+                [("RSP vs SPY", f"{display_value(data.get('RSP_C'))} vs {display_value(data.get('SPY_C'))}"),
+                 ("IWM vs SPY", f"{display_value(data.get('IWM_C'))} vs {display_value(data.get('SPY_C'))}"),
+                 ("Sektörler", "XLK · XLF · XLI · XLE · XLY")],
+                kicker="Katılım katmanı",
+                note="Riskin mega-cap dışına, small-cap ve sektör ETF'lerine yayılıp yayılmadığını ölçer.",
+            )
+        with b_right:
+            render_breadth_surface(
+                "Kripto katılımı", c_bread,
+                [("TOTAL2", data.get("TOTAL2_CAP", "-")), ("TOTAL3", data.get("TOTAL3_CAP", "-")),
+                 ("OTHERS / BTC Dom", f"{display_value(data.get('OTHERS_CAP'))} · {display_value(data.get('Dom'))}")],
+                kicker="Katılım katmanı",
+                note="BTC dışı katılımı (stablecoin hariç), altcoin getiri genişliğini ve dominans yoğunlaşmasını okur.",
+            )
+
+    with st.expander("Senaryolar, alarmlar ve izlenecekler"):
         render_command_surface(data, brief, analytics, alerts, health_summary)
-
-    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
-
-    # 4-deck strip
-    d1, d2, d3, d4 = st.columns(4)
-    with d1:
-        f = factors["liquidity"]
-        dt, _ = score_delta_meta(f["delta_7d"])
-        render_signal_deck(
-            "Liquidity Deck", brief["liquidity"]["title"], f["summary"],
-            [("ETF Flow", data.get("ETF_FLOW_TOTAL","-")), ("DXY", data.get("DXY","-")), ("USDT.D", data.get("USDT_D","-"))],
-            score_value=f"{f['score']}/100", score_label=f["confidence_label"],
-            chips=[f["state"], f"Weight {f['weight_pct']}%", dt, f["primary_risk"]],
-            context_rows=[("Driver", f["primary_support"]), ("Weakest", f["primary_risk"]), ("Confidence", f["confidence_label"])],
-        )
-    with d2:
-        f = factors["positioning"]
-        dt, _ = score_delta_meta(f["delta_7d"])
-        render_signal_deck(
-            "Positioning Deck", brief["positioning"]["title"], f["summary"],
-            [("Funding", data.get("FR","-")), ("L/S", data.get("LS_Ratio","-")), ("Taker", data.get("Taker","-"))],
-            score_value=f"{f['score']}/100", score_label=f["confidence_label"],
-            chips=[f["state"], f"Weight {f['weight_pct']}%", dt, f["primary_risk"]],
-            context_rows=[("Crowding", f["state"]), ("Driver", f["primary_support"]), ("Weakest", f["primary_risk"])],
-            emphasis=pos_band, emphasis_kind=pos_kind,
-        )
-    with d3:
-        f = factors["participation"]
-        dt, _ = score_delta_meta(f["delta_7d"])
-        render_signal_deck(
-            "Participation Deck", "Cross-Asset Participation", f["summary"],
-            [("Macro Breadth", f"{m_bread['score']}/100"), ("Crypto Breadth", f"{c_bread['score']}/100"), ("Gap", f"{p_gap} pts")],
-            score_value=f"{f['score']}/100", score_label=f["confidence_label"],
-            chips=[f["state"], f"Weight {f['weight_pct']}%", dt, f["primary_risk"]],
-            context_rows=[("Macro Wt", "45%"), ("Crypto Wt", "55%"), ("Alignment", participation_alignment_label(m_bread["score"], c_bread["score"]))],
-            emphasis="Composite skor macro ve crypto katılımın birlikte teyit verip vermediğini ölçer; gap büyüyse rejim daha kırılgan okunur.",
-            emphasis_kind="warn" if p_gap > 12 else "ok",
-        )
-    with d4:
-        render_signal_deck(
-            "Execution Deck", brief["focus"]["title"], ex_copy,
-            [("Support", data.get("Sup_Wall","-")), ("Resistance", data.get("Res_Wall","-")), ("Signal", data.get("ORDERBOOK_SIGNAL","-"))],
-            score_value=display_value(data.get("BTC_P","-")),
-            score_label=ex_badge,
-            chips=[brief["regime"]["title"], brief["focus"]["badge"], brief["focus"]["class"].replace("signal-","")],
-            context_rows=ex_ctx,
-            emphasis=f"This regime: {brief['focus']['detail']}",
-            emphasis_kind=ex_kind,
-        )
-
-    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
-
-    # Breadth strip
-    b_left, b_right = st.columns(2)
-    with b_left:
-        render_breadth_surface(
-            "Macro Breadth", m_bread,
-            [("RSP vs SPY", f"{display_value(data.get('RSP_C'))} vs {display_value(data.get('SPY_C'))}"),
-             ("IWM vs SPY", f"{display_value(data.get('IWM_C'))} vs {display_value(data.get('SPY_C'))}"),
-             ("Sectors", "XLK · XLF · XLI · XLE · XLY")],
-            kicker="Participation Layer",
-            note="Macro breadth genel risk katılımının mega-cap dışına, small-cap ve sektör ETF'lere yayılıp yayılmadığını ölçer.",
-        )
-    with b_right:
-        render_breadth_surface(
-            "Crypto Breadth", c_bread,
-            [("TOTAL2", data.get("TOTAL2_CAP","-")), ("TOTAL3", data.get("TOTAL3_CAP","-")),
-             ("OTHERS / BTC Dom", f"{display_value(data.get('OTHERS_CAP'))} · {display_value(data.get('Dom'))}")],
-            kicker="Participation Layer",
-            note="Crypto breadth BTC dışı katılım, alt katman yayılımı ve dominance konsantrasyonunu birlikte okur.",
-        )
-
-    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
-
-    # Scenario + catalyst
-    s_left, s_right = st.columns([1.1, 0.9])
-    with s_left:
-        render_scenario_matrix(analytics)
-    with s_right:
-        render_catalyst_stream(data, analytics, alerts, health_summary)
+        st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
+        s_left, s_right = st.columns([1.1, 0.9])
+        with s_left:
+            render_scenario_matrix(analytics)
+        with s_right:
+            render_catalyst_stream(data, analytics, alerts, health_summary)
 
 
 # ─── TAB: MACRO ──────────────────────────────────────────────────────────────
@@ -1471,7 +1462,7 @@ def render_report_tab(client, data, brief, analytics, alerts, health_summary, re
                 for item in news[:6]:
                     st.markdown(
                         f'<div class="news-card">'
-                        f'<a href="{html.escape(str(item["url"]))}" target="_blank">{html.escape(str(item["title"]))}</a>'
+                        f'<a href="{html.escape(safe_external_url(item.get("url")))}" target="_blank" rel="noopener noreferrer">{html.escape(str(item["title"]))}</a>'
                         f'<div class="news-meta">{html.escape(str(item["time"]))} · {html.escape(str(item["source"]))}</div>'
                         f'</div>',
                         unsafe_allow_html=True,
@@ -1760,8 +1751,7 @@ if not st.session_state.get("onboarding_done", False):
 # ─── Sidebar — tüm operasyon, status, ayarlar burada ────────────────────────
 render_sidebar(data, brief, last_updated, health_summary, preferences, alerts, analytics=analytics)
 
-# ─── Decision Bar — tüm sekmeler üstünde global ──────────────────────────────
-render_decision_bar(analytics)
+# Karar artık Terminal sekmesindeki karar kartında; MQS/EWS ayrıntısı 'Nasıl hesaplandı?' bölümünde.
 
 # ─── 5 sekme ─────────────────────────────────────────────────────────────────
 tabs = st.tabs(["Terminal", "Macro", "Sinyaller", "Raporlar", "Atlas", "On-Chain"])

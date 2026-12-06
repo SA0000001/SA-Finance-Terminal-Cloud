@@ -15,12 +15,16 @@ def test_build_regime_scores_returns_factor_model_and_fragility_overlay():
             "VIX_C": "-3.5%",
             "BTC_C": "3.60%",
             "BTC_7D": "8.20%",
-            "FR": "0.0180%",
+            # SA-09: 0.018%/8s taban funding'e (≈0.01%) yakın, artık "aşırı" sayılmıyor.
+            # Kalabalık long senaryosu için aşırı funding (q99 üstü) kullanılır.
+            "FR": "0.0700%",
             "LS_Ratio": "1.28",
             "Taker": "1.18",
             "OI": "3,250,000 BTC",
             "TOTAL_CAP": "$2.40T",
-            "TOTAL2_CAP": "$1.18T",
+            # SA-11: BTC-dışı pay artık stablecoin hariç ölçülüyor; "yapıcı" senaryoyu korumak için
+            # alt piyasa değeri stable payı (%9.8) kadar yükseltildi.
+            "TOTAL2_CAP": "$1.30T",
             "TOTAL3_CAP": "$0.92T",
             "OTHERS_CAP": "$210.0B",
             "Dom": "%54.20",

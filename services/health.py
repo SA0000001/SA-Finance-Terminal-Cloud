@@ -64,6 +64,12 @@ class HealthRecorder:
             "stale_after_seconds": stale_after_seconds or stale_after_for_source(source),
         }
 
+    def partial(self, source: str, note: str, latency_ms: float | None = None, stale_after_seconds: int | None = None):
+        """SA-40: Kaynak yanıt verdi ama beklenen alanların bir kısmı eksik."""
+        self.success(source, latency_ms, stale_after_seconds)
+        self._entries[source]["partial"] = True
+        self._entries[source]["error"] = note
+
     def export(self) -> dict[str, dict]:
         return dict(self._entries)
 
@@ -110,16 +116,10 @@ def merge_source_health(previous: dict[str, dict] | None, latest: dict[str, dict
         merged_entry["stale"] = is_stale(merged_entry, now)
         merged[source] = merged_entry
 
-    # Second: carry forward previous sources absent from latest, marked as stale
-    for source, entry in previous.items():
-        if source not in merged:
-            carried = dict(entry)
-            carried["source"] = source
-            carried["ok"] = False
-            carried["stale"] = True
-            carried.setdefault("stale_after_seconds", stale_after_for_source(source))
-            merged[source] = carried
-
+    # SA-17: Son snapshot'ta görünmeyen kaynaklar (çoğunlukla yalnızca birincil kaynak
+    # çöktüğünde devreye giren fallback'ler) artık kalıcı FAIL olarak taşınmıyor.
+    # Her çalıştırma tüm görevlerin sağlık kaydını ürettiği için "latest" tam resimdir;
+    # devre dışı kalan fallback'i FAIL saymak uyarı yorgunluğu yaratıyordu.
     return merged
 
 
@@ -133,9 +133,7 @@ def _format_timestamp(value: str | None) -> str:
 _SENSITIVE_QUERY_RE = re.compile(r"([?&](?:api_key|apikey|token|access_token|key)=)[^&\s]+", re.IGNORECASE)
 _URL_RE = re.compile(r"https?://[^\s]+", re.IGNORECASE)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
-_HEALTH_ERROR_FRAGMENT_RE = re.compile(
-    r'health-(?:issue-error|source-health-detail)">([^<]+)', re.IGNORECASE
-)
+_HEALTH_ERROR_FRAGMENT_RE = re.compile(r'health-(?:issue-error|source-health-detail)">([^<]+)', re.IGNORECASE)
 
 
 def normalize_health_display_text(value) -> str:
@@ -214,6 +212,8 @@ def build_health_summary(health_state: dict[str, dict]) -> dict:
     for source in sorted(health_state):
         entry = dict(health_state[source])
         status = "OK"
+        if entry.get("ok") and entry.get("partial") and not entry.get("stale"):
+            status = "PARTIAL"
         if entry.get("stale"):
             status = "STALE"
             stale_sources.append(source)
@@ -240,6 +240,7 @@ def build_health_summary(health_state: dict[str, dict]) -> dict:
     return {
         "total_sources": len(entries),
         "healthy_sources": sum(1 for item in entries if item["Durum"] == "OK"),
+        "partial_sources": [item["Kaynak"] for item in entries if item["Durum"] == "PARTIAL"],
         "failed_sources": failed_sources,
         "stale_sources": stale_sources,
         "rows": entries,

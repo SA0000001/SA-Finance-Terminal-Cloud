@@ -11,7 +11,7 @@ import streamlit as st
 from domain.analytics import DEFAULT_PINNED_METRICS, METRIC_LABELS
 from services.health import normalize_health_display_text
 from services.preferences import save_preferences
-from ui.components import bi_label, clean_text, display_value, esc, render_health_bar
+from ui.components import clean_text, esc, render_health_bar
 
 
 def normalize_health_cell(value) -> str:
@@ -46,65 +46,24 @@ def friendly_error(raw: str) -> str:
 
 
 def render_page_header(last_updated: str, health_summary: dict, brief: dict, preferences: dict, analytics: dict):
-    scores = analytics["scores"]
-    roo = (analytics or {}).get("risk_on_off", {})
-    ops_html = ""
-    if roo:
-        phase = roo.get("phase", "NEUTRAL PHASE")
-        side = roo.get("side_bias", "NEUTRAL")
-        conf = roo.get("confidence_tier", "MEDIUM")
-        playbook = roo.get("playbook", "neutral bias - selective execution")
-        phase_color = "var(--positive)" if "BULL" in phase else "var(--negative)" if "BEAR" in phase else "var(--warning)"
-        side_color = "var(--positive)" if side == "LONG" else "var(--negative)" if side == "SHORT" else "var(--warning)"
-        ops_html = (
-            '<div style="margin-top:8px;padding:8px 10px;border-radius:12px;border:1px solid var(--border);'
-            'background:rgba(255,255,255,0.03)">'
-            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px">'
-            f'<span style="padding:2px 6px;border:1px solid {phase_color};border-radius:999px;font-family:var(--font-mono);font-size:0.62rem;color:{phase_color}">{esc(phase)}</span>'
-            f'<span style="padding:2px 6px;border:1px solid {side_color};border-radius:999px;font-family:var(--font-mono);font-size:0.62rem;color:{side_color}">{esc(side)}</span>'
-            f'<span style="padding:2px 6px;border:1px solid var(--border);border-radius:999px;font-family:var(--font-mono);font-size:0.62rem;color:var(--text-muted)">CONF {esc(conf)}</span>'
-            '<span style="padding:2px 6px;border:1px solid var(--positive);border-radius:999px;font-family:var(--font-mono);font-size:0.62rem;color:var(--positive)">LIVE</span>'
-            "</div>"
-            f'<div style="font-family:var(--font-mono);font-size:0.62rem;color:var(--text-muted)">Playbook - <span style="color:var(--text-primary)">{esc(playbook)}</span></div>'
-            "</div>"
-        )
+    """Sade başlık: kimlik, zaman ve kaynak durumu.
 
-    chips_html = "".join(
-        f'<div class="t-chip">'
-        f'<span class="t-chip-label">{esc(label)}</span>'
-        f'<span class="t-chip-value">{esc(value)}</span>'
-        f'</div>'
-        for label, value in [
-            (bi_label("Market State", "Piyasa Durumu"), scores["overlay"]),
-            (bi_label("Regime Score", "Rejim Skoru"),   f"{scores['overall']}/100"),
-            (bi_label("Fragility",    "Kırılganlık"),   scores["fragility"]["label"]),
-            (bi_label("Confidence",   "Güven"),         f"{scores['confidence']}/100 - {scores['confidence_label']}"),
-        ]
-    )
-
+    Rejim skoru, güven, kırılganlık ve Global Risk On/Off artık Terminal sekmesindeki karar kartında;
+    başlıkta tekrar edilmez.
+    """
     st.markdown(
         f'''
         <div class="t-header">
             <div class="t-header-left">
-                <div class="t-kicker">Digital Asset Intelligence</div>
                 <div class="t-wordmark">SA Finance Alpha Terminal</div>
-                <div class="t-tagline">
-                    Makro rejim, risk akis ve alpha teyitlerini tek karar akisina indirger.
-                    Rejim merkezi, katmanlar detay.
-                </div>
-                <div class="t-state-chips">{chips_html}</div>
+                <div class="t-tagline">Makro rejim, risk akışı ve kripto teyitleri tek karar akışında.</div>
             </div>
             <div class="t-header-right">
                 <div class="t-pill-row">
-                    <span class="t-pill">Canlı veri</span>
                     <span class="t-pill">Mod - {esc(preferences.get("view_mode", "Basit"))}</span>
                     <span class="t-badge">v20.0</span>
                 </div>
-                <div class="t-meta">
-                    Istanbul - {esc(last_updated)}<br/>
-                    Bias - {esc(scores["bias"])}
-                </div>
-                {ops_html}
+                <div class="t-meta">İstanbul · {esc(last_updated)}</div>
             </div>
         </div>
         ''',
@@ -112,14 +71,8 @@ def render_page_header(last_updated: str, health_summary: dict, brief: dict, pre
     )
     render_health_bar(health_summary)
 
-    # ?? Sayfa yönlendirme notu ????????????????????????????????????????????????
-    st.markdown(
-        "<div class='section-notice'>Rejim merkezi - sekme detayları - atlas. üst yüzey karar verir, alt yüzeyler teyit eder.</div>",
-        unsafe_allow_html=True,
-    )
 
-
-# ??? STATUS HUB ??????????????????????????????????????????????????????????????
+# --- STATUS HUB ??????????????????????????????????????????????????????????????
 
 def render_status_hub(last_updated: str, health_summary: dict, alerts: list[dict], analytics: dict):
     _TV_FALLBACK_SOURCES = {
@@ -151,7 +104,7 @@ def render_status_hub(last_updated: str, health_summary: dict, alerts: list[dict
             ("Updated",    last_updated),
             ("Alerts",     str(alert_count)),
             ("Issues",     str(issue_count)),
-            ("Confidence", f"{scores['confidence']}/100"),
+            ("Sinyal uyumu", f"{scores['confidence']}/100"),
         ]
     )
 
@@ -311,7 +264,7 @@ def render_sidebar(data, brief, last_updated: str, health_summary: dict, prefere
             f'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px">'
             f'<span style="font-size:0.7rem;color:var(--text-muted)">Alarmlar <strong style="color:var(--text-primary)">{alert_count}</strong></span>'
             f'<span style="font-size:0.7rem;color:var(--text-muted)">Sorunlar <strong style="color:{"var(--negative)" if issue_count else "var(--positive)"}">{issue_count}</strong></span>'
-            f'<span style="font-size:0.7rem;color:var(--text-muted)">Güven <strong style="color:var(--text-primary)">{confidence}/100</strong></span>'
+            f'<span style="font-size:0.7rem;color:var(--text-muted)">Sinyal uyumu <strong style="color:var(--text-primary)">{confidence}/100</strong></span>'
             f'</div>',
             unsafe_allow_html=True,
         )

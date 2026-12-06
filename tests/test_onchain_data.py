@@ -3,31 +3,27 @@ tests/test_onchain_data.py
 Deterministic unit tests for services/onchain_data.py
 Uses monkeypatching to avoid real network calls.
 """
+
 from __future__ import annotations
 
 import csv
 import io
 from pathlib import Path
-from unittest.mock import MagicMock, patch
-
-import pandas as pd
-import pytest
+from unittest.mock import patch
 
 from services.onchain_data import (
+    _BTC_REQUIRED_COLS,
+    _STABLE_REQUIRED_COLS,
     SOURCE_STATUS_CACHED,
     SOURCE_STATUS_FALLBACK,
     SOURCE_STATUS_LIVE,
     SOURCE_STATUS_PARTIAL,
     SOURCE_STATUS_UNAVAILABLE,
-    _BTC_REQUIRED_COLS,
-    _STABLE_REQUIRED_COLS,
     _fetch_one,
-    load_btc_onchain,
-    load_usdc_onchain,
-    load_usdt_onchain,
 )
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
+
 
 def _make_csv(cols: list[str], n: int = 5) -> str:
     """Generate a minimal CSV string with given columns."""
@@ -46,6 +42,7 @@ def _write_cache(path: Path, cols: list[str], n: int = 3) -> None:
 
 
 # ─── 1. Missing columns does not crash ────────────────────────────────────────
+
 
 def test_csv_missing_columns_does_not_crash(tmp_path):
     """CSV with only 'time' should not crash; missing_columns should be populated."""
@@ -74,6 +71,7 @@ def test_csv_missing_columns_does_not_crash(tmp_path):
 
 # ─── 2. Cache fallback when remote fails ─────────────────────────────────────
 
+
 def test_cache_fallback_logic(tmp_path):
     """When remote fails but cache exists, should return fallback status."""
     cache = tmp_path / "coinmetrics_btc.csv"
@@ -96,6 +94,7 @@ def test_cache_fallback_logic(tmp_path):
 
 
 # ─── 3. Unavailable when no cache and remote fails ───────────────────────────
+
 
 def test_unavailable_without_cache(tmp_path):
     """Remote fails + no cache → source_status='unavailable', empty df, no crash."""
@@ -121,6 +120,7 @@ def test_unavailable_without_cache(tmp_path):
 
 # ─── 4. Latest date generated from valid CSV ─────────────────────────────────
 
+
 def test_latest_date_generated(tmp_path):
     """Valid CSV with time column should produce a non-None latest_date."""
     csv_text = _make_csv(_BTC_REQUIRED_COLS, n=10)
@@ -145,6 +145,7 @@ def test_latest_date_generated(tmp_path):
 
 
 # ─── 5. force_refresh uses remote when available ─────────────────────────────
+
 
 def test_force_refresh_uses_remote_when_available(tmp_path):
     """force_refresh=True should attempt remote fetch and return live status."""
@@ -176,6 +177,7 @@ def test_force_refresh_uses_remote_when_available(tmp_path):
 
 # ─── 6. Cache hit (no remote) ────────────────────────────────────────────────
 
+
 def test_cache_hit_does_not_call_remote(tmp_path):
     """When cache exists and force_refresh=False, remote should not be called."""
     cache = tmp_path / "coinmetrics_btc.csv"
@@ -206,6 +208,7 @@ def test_cache_hit_does_not_call_remote(tmp_path):
 
 # ─── 7. load_all_onchain smoke ───────────────────────────────────────────────
 
+
 def test_load_all_onchain_does_not_raise(tmp_path):
     """load_all_onchain must not raise even if remote fails and no cache."""
     from services.onchain_data import load_all_onchain
@@ -229,6 +232,7 @@ def test_load_all_onchain_does_not_raise(tmp_path):
 
 
 # ─── 8. Stable cols validated ────────────────────────────────────────────────
+
 
 def test_stable_csv_missing_cap_column(tmp_path):
     """USDT CSV missing CapMrktCurUSD → missing_columns populated."""

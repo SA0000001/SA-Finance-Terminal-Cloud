@@ -8,10 +8,10 @@ Cache policy:
   - Remote failure → falls back to cache with source_status="fallback".
   - No cache + remote failure → source_status="unavailable", empty DataFrame.
 """
+
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,31 +25,48 @@ from services.coinmetrics_api import BTC_METRICS, STABLE_METRICS, fetch_asset_da
 LOGGER = logging.getLogger(__name__)
 
 # ── URLs ─────────────────────────────────────────────────────────────────────
-_BTC_URL  = "https://raw.githubusercontent.com/coinmetrics/data/master/csv/btc.csv"
+_BTC_URL = "https://raw.githubusercontent.com/coinmetrics/data/master/csv/btc.csv"
 _USDT_URL = "https://raw.githubusercontent.com/coinmetrics/data/master/csv/usdt.csv"
 _USDC_URL = "https://raw.githubusercontent.com/coinmetrics/data/master/csv/usdc.csv"
 
 # ── Cache paths ───────────────────────────────────────────────────────────────
-_CACHE_DIR  = Path("runtime/cache")
-_BTC_CACHE  = _CACHE_DIR / "coinmetrics_btc.csv"
+_CACHE_DIR = Path("runtime/cache")
+_BTC_CACHE = _CACHE_DIR / "coinmetrics_btc.csv"
 _USDT_CACHE = _CACHE_DIR / "coinmetrics_usdt.csv"
 _USDC_CACHE = _CACHE_DIR / "coinmetrics_usdc.csv"
 
 # ── Required columns ─────────────────────────────────────────────────────────
 _BTC_REQUIRED_COLS: list[str] = [
-    "time", "CapMVRVCur", "AdrActCnt", "AdrBalCnt",
-    "FlowInExNtv", "FlowOutExNtv", "SplyExNtv",
-    "TxCnt", "TxTfrCnt", "HashRate", "FeeTotNtv",
-    "ROI30d", "ROI1yr", "volume_reported_spot_usd_1d",
-    "CapMrktCurUSD", "PriceUSD", "SplyCur", "IssTotUSD",
+    "time",
+    "CapMVRVCur",
+    "AdrActCnt",
+    "AdrBalCnt",
+    "FlowInExNtv",
+    "FlowOutExNtv",
+    "SplyExNtv",
+    "TxCnt",
+    "TxTfrCnt",
+    "HashRate",
+    "FeeTotNtv",
+    "ROI30d",
+    "ROI1yr",
+    "volume_reported_spot_usd_1d",
+    "CapMrktCurUSD",
+    "PriceUSD",
+    "SplyCur",
+    "IssTotUSD",
 ]
 _STABLE_REQUIRED_COLS: list[str] = ["time", "CapMrktCurUSD"]
 
-SOURCE_STATUS_LIVE      = "live"
-SOURCE_STATUS_CACHED    = "cached"
-SOURCE_STATUS_FALLBACK  = "fallback"
-SOURCE_STATUS_PARTIAL   = "partial"
+SOURCE_STATUS_LIVE = "live"
+SOURCE_STATUS_CACHED = "cached"
+SOURCE_STATUS_FALLBACK = "fallback"
+SOURCE_STATUS_PARTIAL = "partial"
 SOURCE_STATUS_UNAVAILABLE = "unavailable"
+SOURCE_STATUS_STALE = "stale"
+
+# SA-18: Son gözlem bundan eskiyse kaynak ne olursa olsun "stale" sayılır.
+ONCHAIN_MAX_DATA_AGE_DAYS = 3
 
 
 @dataclass
@@ -60,6 +77,9 @@ class OnchainDataResult:
     latest_date: Optional[str]
     fetched_at: Optional[str]
     warnings: list[str] = field(default_factory=list)
+    data_age_days: Optional[int] = None
+    # SA-18: Kaynak durumu (live/cached/fallback) korunur; veri tarihi eskiyse ayrıca stale=True.
+    stale: bool = False
 
 
 def _ensure_cache_dir() -> None:
@@ -81,6 +101,7 @@ def _parse_csv_text(text: str) -> Optional[pd.DataFrame]:
     """Parse CSV string into DataFrame; returns None on parse error."""
     try:
         from io import StringIO
+
         return pd.read_csv(StringIO(text), low_memory=False)
     except Exception as exc:  # noqa: BLE001
         LOGGER.warning("CSV parse error: %s", exc)
@@ -126,10 +147,10 @@ def _now_utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-_API_CACHE_TTL_SEC = 6 * 3600   # API kaynaklı cache bu süreden eskiyse yeniden çekilir
+_API_CACHE_TTL_SEC = 6 * 3600  # API kaynaklı cache bu süreden eskiyse yeniden çekilir
 
 
-_API_MAX_DATA_LAG_DAYS = 2      # cache'teki son veri bundan eskiyse dosya yeni olsa da yenile
+_API_MAX_DATA_LAG_DAYS = 2  # cache'teki son veri bundan eskiyse dosya yeni olsa da yenile
 
 
 def _cache_data_stale(path: Path) -> bool:
@@ -139,7 +160,9 @@ def _cache_data_stale(path: Path) -> bool:
         last = pd.to_datetime(t, errors="coerce").max()
         if pd.isna(last):
             return True
-        return (pd.Timestamp.now(tz="UTC").tz_localize(None).normalize() - last.normalize()).days > _API_MAX_DATA_LAG_DAYS
+        return (
+            pd.Timestamp.now(tz="UTC").tz_localize(None).normalize() - last.normalize()
+        ).days > _API_MAX_DATA_LAG_DAYS
     except Exception:  # noqa: BLE001
         return True
 
@@ -177,7 +200,8 @@ def _fetch_one(
     # ── Step 0: Coin Metrics Community API (artımlı) ───────────────────────
     use_api = bool(api_asset and api_metrics)
     if use_api and (
-        force_refresh or not cache_path.exists()
+        force_refresh
+        or not cache_path.exists()
         or _cache_age_sec(cache_path) > _API_CACHE_TTL_SEC
         or _cache_data_stale(cache_path)
     ):
@@ -235,35 +259,58 @@ def _fetch_one(
         if status == SOURCE_STATUS_LIVE:
             status = SOURCE_STATUS_PARTIAL
 
+    latest = _latest_date(df)
+    age_days = _data_age_days(latest)
+    if age_days is None or age_days > ONCHAIN_MAX_DATA_AGE_DAYS:
+        warnings.append(
+            f"{cache_path.name}: son veri {latest or 'bilinmiyor'} ({age_days if age_days is not None else '?'} gün önce); "
+            f"> {ONCHAIN_MAX_DATA_AGE_DAYS} gün olduğu için STALE."
+        )
+    is_stale = age_days is None or age_days > ONCHAIN_MAX_DATA_AGE_DAYS
+
     return OnchainDataResult(
         df=df,
         source_status=status,
         missing_columns=missing,
-        latest_date=_latest_date(df),
+        latest_date=latest,
         fetched_at=fetched_at,
         warnings=warnings,
+        data_age_days=age_days,
+        stale=is_stale,
     )
+
+
+def _data_age_days(latest_date: Optional[str]) -> Optional[int]:
+    if not latest_date:
+        return None
+    try:
+        last = pd.Timestamp(latest_date).normalize()
+    except (ValueError, TypeError):
+        return None
+    today = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
+    return int((today - last).days)
 
 
 def load_btc_onchain(force_refresh: bool = False) -> OnchainDataResult:
     """Load BTC Coin Metrics CSV with cache/fallback."""
     _ensure_cache_dir()
-    return _fetch_one(_BTC_URL, _BTC_CACHE, _BTC_REQUIRED_COLS, force_refresh,
-                      api_asset="btc", api_metrics=BTC_METRICS)
+    return _fetch_one(_BTC_URL, _BTC_CACHE, _BTC_REQUIRED_COLS, force_refresh, api_asset="btc", api_metrics=BTC_METRICS)
 
 
 def load_usdt_onchain(force_refresh: bool = False) -> OnchainDataResult:
     """Load USDT Coin Metrics CSV with cache/fallback."""
     _ensure_cache_dir()
-    return _fetch_one(_USDT_URL, _USDT_CACHE, _STABLE_REQUIRED_COLS, force_refresh,
-                      api_asset="usdt", api_metrics=STABLE_METRICS)
+    return _fetch_one(
+        _USDT_URL, _USDT_CACHE, _STABLE_REQUIRED_COLS, force_refresh, api_asset="usdt", api_metrics=STABLE_METRICS
+    )
 
 
 def load_usdc_onchain(force_refresh: bool = False) -> OnchainDataResult:
     """Load USDC Coin Metrics CSV with cache/fallback."""
     _ensure_cache_dir()
-    return _fetch_one(_USDC_URL, _USDC_CACHE, _STABLE_REQUIRED_COLS, force_refresh,
-                      api_asset="usdc", api_metrics=STABLE_METRICS)
+    return _fetch_one(
+        _USDC_URL, _USDC_CACHE, _STABLE_REQUIRED_COLS, force_refresh, api_asset="usdc", api_metrics=STABLE_METRICS
+    )
 
 
 def load_all_onchain(force_refresh: bool = False) -> dict[str, OnchainDataResult]:
@@ -273,7 +320,7 @@ def load_all_onchain(force_refresh: bool = False) -> dict[str, OnchainDataResult
     Never raises.
     """
     return {
-        "btc":  load_btc_onchain(force_refresh=force_refresh),
+        "btc": load_btc_onchain(force_refresh=force_refresh),
         "usdt": load_usdt_onchain(force_refresh=force_refresh),
         "usdc": load_usdc_onchain(force_refresh=force_refresh),
     }

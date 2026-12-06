@@ -2,7 +2,11 @@ import re
 
 from openai import OpenAI
 
+from domain.parsers import parse_number
+from domain.thresholds import FUNDING_CAUTION_ABOVE, FUNDING_NEGATIVE_CAUTION_BELOW
 from prompts.strategy_report import build_strategy_report_prompt
+
+FALLBACK_HEADER = "> Otomatik sablon: AI ciktisi alinamadi/eksik geldi; bu bolum yalnizca ham verilerden uretildi."
 
 
 def build_openrouter_client(api_key: str) -> OpenAI:
@@ -18,11 +22,62 @@ def _safe(value, fallback: str = "-") -> str:
 def _parse_percent(value) -> float | None:
     if value in (None, "", "-", "Veri bekleniyor"):
         return None
-    text = str(value).replace("%", "").replace(",", "").strip()
-    try:
-        return float(text)
-    except ValueError:
-        return None
+    return parse_number(value)
+
+
+def _etf_flow_tone(data: dict) -> tuple[str, float | None]:
+    """SA-03: ETF yonu veriden okunur; sabit "destek" cumlesi yok."""
+    flow = parse_number(data.get("ETF_FLOW_TOTAL"))
+    if flow is None:
+        return "ETF akis verisi yok; spot talep teyidi degerlendirilemiyor", None
+    if flow > 0:
+        return "spot ETF akisi pozitif ve spot talebi destekliyor", flow
+    if flow < 0:
+        return "spot ETF akisi negatif; spot talep tarafinda baski var", flow
+    return "spot ETF akisi yatay; spot talep notr", flow
+
+
+def _macro_risk_tone(data: dict) -> str:
+    dxy = parse_number(data.get("DXY_C"))
+    us10y = parse_number(data.get("US10Y_C"))
+    vix_c = parse_number(data.get("VIX_C"))
+    vix = parse_number(data.get("VIX"))
+    observed = [value for value in (dxy, us10y, vix_c) if value is not None]
+    if not observed:
+        return "makro degisim verisi eksik oldugundan risk istahi yorumu yapilamiyor"
+    stress = sum(
+        [
+            dxy is not None and dxy > 0.3,
+            us10y is not None and us10y > 1.0,
+            (vix_c is not None and vix_c > 5) or (vix is not None and vix >= 24),
+        ]
+    )
+    relief = sum(
+        [
+            dxy is not None and dxy < -0.3,
+            us10y is not None and us10y < -1.0,
+            vix_c is not None and vix_c < -5 and (vix is None or vix < 24),
+        ]
+    )
+    if stress >= 2:
+        return "dolar/faiz/oynaklik birlikte sertlesiyor; risk istahi baski altinda"
+    if relief >= 2 and stress == 0:
+        return "dolar/faiz/oynaklik gevsiyor; risk istahi icin destekleyici"
+    return "makro sinyaller karisik; risk istahi icin net bir yon yok"
+
+
+def _leverage_tone(data: dict) -> str:
+    funding = parse_number(data.get("FR"))
+    ls_ratio = parse_number(data.get("LS_Ratio"))
+    if funding is None and ls_ratio is None:
+        return "funding ve L/S verisi eksik; kaldirac yogunlugu degerlendirilemiyor"
+    if funding is not None and funding > FUNDING_CAUTION_ABOVE:
+        return "funding taban seviyenin belirgin ustunde; long tarafta kaldirac birikimi var"
+    if funding is not None and funding < FUNDING_NEGATIVE_CAUTION_BELOW:
+        return "funding negatif; short tarafta kalabalik ve squeeze riski var"
+    if ls_ratio is not None and (ls_ratio > 1.18 or ls_ratio < 0.84):
+        return "L/S orani asiri bolgede; konumlanma tek tarafli"
+    return "funding ve L/S normal aralikta; kaldirac asiri gorunmuyor"
 
 
 def _parse_compact_number(value) -> float | None:
@@ -163,6 +218,8 @@ def _fallback_terminal_report(data: dict, brief: dict, analytics: dict) -> str:
     breadth_ratio_summary = _breadth_ratio_summary(data)
     return "\n".join(
         [
+            FALLBACK_HEADER,
+            "",
             "### SA Finance Alpha Makro Bülteni Giriş",
             f"Gunun ana cercevesinde BTC {_safe(data.get('BTC_P'))} seviyesinde islem gorurken, piyasa resmi tek bir etikete indirgenmek yerine likidite, oynaklik ve katilim uzerinden okunmali. Bu not, makro ortam ile kripto internallerini ayni karar akisinda birlestirir.",
             "",
@@ -170,13 +227,13 @@ def _fallback_terminal_report(data: dict, brief: dict, analytics: dict) -> str:
             f"Gunun ana surucusu {_safe(scores.get('dominant_driver'))}; zayif halka ise {_safe(scores.get('weakest_driver'))}. Temel davranis cizgisi {_safe(scores.get('bias'))}. Neden onemli: ana surucu ile zayif halka ayni anda bozulursa gorus hizla kirilganlasir.",
             "",
             "### Makro Ortam ve Risk Istahi",
-            f"Makro tarafta DXY {_safe(data.get('DXY'))} ({_change_phrase(data.get('DXY_C'))}), ABD 10Y {_safe(data.get('US10Y'))} ({_change_phrase(data.get('US10Y_C'))}) ve VIX {_safe(data.get('VIX'))} ({_change_phrase(data.get('VIX_C'))}) birlikte okundugunda risk istahi temkinli ama tamamen bozulmus degil. SP500 {_safe(data.get('SP500'))} ({_safe(data.get('SP500_C'))}) ve NASDAQ {_safe(data.get('NASDAQ'))} ({_safe(data.get('NASDAQ_C'))}) riskli varliklara taban verdigini gosterirken, DAX {_safe(data.get('DAX'))} ve NIKKEI {_safe(data.get('NIKKEI'))} tarafindaki ayrisma global teyidin ne kadar guclu oldugunu belirliyor. Emtia tarafinda altin {_safe(data.get('GOLD'))} ({_safe(data.get('GOLD_C'))}), gumus {_safe(data.get('SILVER'))} ({_safe(data.get('SILVER_C'))}) ve petrol {_safe(data.get('OIL'))} ({_safe(data.get('OIL_C'))}) fiyatlamasi; hem enflasyon beklentisi hem de buyume algisi icin ikinci kontrol alani olmaya devam ediyor. Neden onemli: dolar, faiz ve vol ayni anda sertlesirse kriptodaki yapici zemin hizla incelir.",
+            f"Makro tarafta DXY {_safe(data.get('DXY'))} ({_change_phrase(data.get('DXY_C'))}), ABD 10Y {_safe(data.get('US10Y'))} ({_change_phrase(data.get('US10Y_C'))}) ve VIX {_safe(data.get('VIX'))} ({_change_phrase(data.get('VIX_C'))}) birlikte okundugunda: {_macro_risk_tone(data)}. SP500 {_safe(data.get('SP500'))} ({_safe(data.get('SP500_C'))}) ve NASDAQ {_safe(data.get('NASDAQ'))} ({_safe(data.get('NASDAQ_C'))}) hisse tarafinin yonunu gosterirken, DAX {_safe(data.get('DAX'))} ve NIKKEI {_safe(data.get('NIKKEI'))} tarafindaki ayrisma global teyidin ne kadar guclu oldugunu belirliyor. Emtia tarafinda altin {_safe(data.get('GOLD'))} ({_safe(data.get('GOLD_C'))}), gumus {_safe(data.get('SILVER'))} ({_safe(data.get('SILVER_C'))}) ve petrol {_safe(data.get('OIL'))} ({_safe(data.get('OIL_C'))}) fiyatlamasi; hem enflasyon beklentisi hem de buyume algisi icin ikinci kontrol alani olmaya devam ediyor. Neden onemli: dolar, faiz ve vol ayni anda sertlesirse kriptodaki yapici zemin hizla incelir.",
             "",
             "### BTC, Turev ve Order Book Analizi",
-            f"BTC {_safe(data.get('BTC_P'))} seviyesinde; son 24 saatte {_safe(data.get('BTC_C'))}, son 7 gunde ise {_safe(data.get('BTC_7D'))} performans sergiledi. BTC dominansi {_safe(data.get('Dom'))}, ETH dominansi {_safe(data.get('ETH_Dom'))} ile birlikte okundugunda liderligin ne kadar genele yayildigi daha netlesiyor. Turev tarafta OI {_safe(data.get('OI'))}, funding {_safe(data.get('FR'))}, taker {_safe(data.get('Taker'))}, L/S {_safe(data.get('LS_Ratio'))}, long %{_safe(data.get('Long_Pct'))} ve short %{_safe(data.get('Short_Pct'))} kaldirac yogunlugunun halen anlamli olduguna isaret ediyor. Order book tarafinda destek {_safe(data.get('Sup_Wall'))}, direnc {_safe(data.get('Res_Wall'))}; birlesik sinyal {_safe(data.get('ORDERBOOK_SIGNAL'))} ve detay {_safe(data.get('ORDERBOOK_SIGNAL_DETAIL'))}. Neden onemli: yuksek OI ile daralan alan, hem squeeze hem de likidasyon zinciri riskini buyutur.",
+            f"BTC {_safe(data.get('BTC_P'))} seviyesinde; son 24 saatte {_safe(data.get('BTC_C'))}, son 7 gunde ise {_safe(data.get('BTC_7D'))} performans sergiledi. BTC dominansi {_safe(data.get('Dom'))}, ETH dominansi {_safe(data.get('ETH_Dom'))} ile birlikte okundugunda liderligin ne kadar genele yayildigi daha netlesiyor. Turev tarafta OI {_safe(data.get('OI'))}, funding {_safe(data.get('FR'))}, taker {_safe(data.get('Taker'))}, L/S {_safe(data.get('LS_Ratio'))}, long %{_safe(data.get('Long_Pct'))} ve short %{_safe(data.get('Short_Pct'))} birlikte okundugunda: {_leverage_tone(data)}. Order book tarafinda destek {_safe(data.get('Sup_Wall'))}, direnc {_safe(data.get('Res_Wall'))}; birlesik sinyal {_safe(data.get('ORDERBOOK_SIGNAL'))} ve detay {_safe(data.get('ORDERBOOK_SIGNAL_DETAIL'))}. Neden onemli: yuksek OI ile daralan alan, hem squeeze hem de likidasyon zinciri riskini buyutur.",
             "",
             "### ETF, Stablecoin ve Altcoinler",
-            f"ETF tarafinda {_safe(data.get('ETF_FLOW_DATE'))} tarihli toplam net akim {_safe(data.get('ETF_FLOW_TOTAL'))} ve kaynak {_safe(data.get('ETF_FLOW_SOURCE'))}. Stablecoin tarafinda toplam buyukluk {_safe(data.get('Total_Stable'))}, USDT {_safe(data.get('USDT_MCap'))}, USDC {_safe(data.get('USDC_MCap'))}, DAI {_safe(data.get('DAI_MCap'))}; Stable.C.D {_safe(data.get('STABLE_C_D'))}, USDT.D {_safe(data.get('USDT_D'))}, USDT'nin stablecoin icindeki payi {_safe(data.get('USDT_Dom_Stable'))}. Altcoin akiminda 7 gunluk tabloda BTC'ye gore goreli performans: {weekly_alt_summary}. Son 24 saatlik tabloda goreli dagilim: {daily_alt_summary}. Neden onemli: spot ETF talebi ve stablecoin likiditesi destek verirken altcoinlerin BTC'ye gore dagilimi risk istahinin ne kadar yayildigini gosterir.",
+            f"ETF tarafinda {_safe(data.get('ETF_FLOW_DATE'))} tarihli toplam net akim {_safe(data.get('ETF_FLOW_TOTAL'))} ve kaynak {_safe(data.get('ETF_FLOW_SOURCE'))}. Stablecoin tarafinda toplam buyukluk {_safe(data.get('Total_Stable'))}, USDT {_safe(data.get('USDT_MCap'))}, USDC {_safe(data.get('USDC_MCap'))}, DAI {_safe(data.get('DAI_MCap'))}; Stable.C.D {_safe(data.get('STABLE_C_D'))}, USDT.D {_safe(data.get('USDT_D'))}, USDT'nin stablecoin icindeki payi {_safe(data.get('USDT_Dom_Stable'))}. Altcoin akiminda 7 gunluk tabloda BTC'ye gore goreli performans: {weekly_alt_summary}. Son 24 saatlik tabloda goreli dagilim: {daily_alt_summary}. Okuma: {_etf_flow_tone(data)[0]}. Neden onemli: spot ETF talebi ve stablecoin likiditesi ile altcoinlerin BTC'ye gore dagilimi risk istahinin ne kadar yayildigini gosterir.",
             "",
             "### Macro Breadth ve Crypto Breadth",
             f"Makro katilim tarafinda macro breadth {_safe(macro_breadth.get('score'))}/100 ile buyuk endekslerin ve proxy ETF'lerin harekete ne kadar genis tabanli katildigini olcuyor. Kripto tarafinda crypto breadth {_safe(crypto_breadth.get('score'))}/100 ve composite participation {_safe(participation.get('score'))}/100; sermayenin BTC disina yayilip yayilmadigini gosteriyor. Ham oranlara bakildiginda {breadth_ratio_summary}; BTC dominansi {_safe(data.get('Dom'))}, ETH dominansi {_safe(data.get('ETH_Dom'))}. Neden onemli: fiyat yukselirken katilim daralirsa hareket daha kirilgan ve daha secici hale gelir.",
@@ -202,12 +259,48 @@ def _parse_report_payload(content, data: dict, brief: dict, analytics: dict) -> 
     x_lead = _extract_tagged_section(content, "x_lead")
     x_thread = _extract_tagged_section(content, "x_thread")
 
+    # SA-03: Etiket eksikse sablon kullanildigi acikca isaretlenir (sessiz fallback yok).
+    missing_tags = [
+        tag
+        for tag, value in (("terminal_report", terminal_report), ("x_lead", x_lead), ("x_thread", x_thread))
+        if not value
+    ]
+    fallback_used = bool(missing_tags)
+    validation_warnings = _validate_report_against_data(terminal_report, data) if terminal_report else []
+
     return {
         "terminal_report": terminal_report or _fallback_terminal_report(data, brief, analytics),
         "x_lead": x_lead or _fallback_x_lead(data, analytics),
         "x_thread": x_thread or _fallback_x_thread(data, analytics),
         "raw": normalized_content.strip(),
+        "fallback_used": fallback_used,
+        "fallback_reason": "missing_tag" if fallback_used else None,
+        "missing_tags": missing_tags,
+        "validation_warnings": validation_warnings,
     }
+
+
+_ETF_POSITIVE_WORDS = ("giris", "giriş", "pozitif", "inflow", "destek")
+_ETF_NEGATIVE_WORDS = ("cikis", "çıkış", "negatif", "outflow", "baski", "baskı")
+
+
+def _validate_report_against_data(report: str, data: dict) -> list[str]:
+    """Hafif cikti dogrulamasi: ETF cumlelerinin yonu veriyle celisiyor mu?"""
+    warnings: list[str] = []
+    flow = parse_number(data.get("ETF_FLOW_TOTAL"))
+    if flow is None or flow == 0:
+        return warnings
+    etf_sentences = [s.lower() for s in re.split(r"(?<=[.!?])\s+", report or "") if "etf" in s.lower()]
+    for sentence in etf_sentences:
+        has_pos = any(word in sentence for word in _ETF_POSITIVE_WORDS)
+        has_neg = any(word in sentence for word in _ETF_NEGATIVE_WORDS)
+        if flow < 0 and has_pos and not has_neg:
+            warnings.append("AI raporu ETF akisini pozitif anlatiyor, veri negatif.")
+            break
+        if flow > 0 and has_neg and not has_pos:
+            warnings.append("AI raporu ETF akisini negatif anlatiyor, veri pozitif.")
+            break
+    return warnings
 
 
 def generate_strategy_report(

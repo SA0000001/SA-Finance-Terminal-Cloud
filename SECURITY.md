@@ -1,21 +1,24 @@
-# Security Policy
+# Güvenlik Politikası
 
-## Supported Versions
+## Desteklenen sürümler
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Yalnızca `main` dalındaki en güncel sürüm güvenlik düzeltmesi alır.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Açık bildirme
 
-## Reporting a Vulnerability
+- Güvenlik açıklarını **herkese açık issue olarak açmayın**.
+- GitHub üzerinden *Security → Report a vulnerability* (private advisory) kullanın.
+- Bildirimde etkilenen dosya/uç nokta, yeniden üretme adımları ve olası etkiyi belirtin.
+- İlk yanıt hedefi: 7 gün. Doğrulanan açıklar için düzeltme sonrası koordineli açıklama yapılır.
 
-Use this section to tell people how to report a vulnerability.
+## Gizli anahtarlar
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+- API anahtarları (`OPENROUTER_API_KEY`, `TELEGRAM_TOKEN`, `FRED_API_KEY` …) yalnızca ortam
+  değişkeni / GitHub Secrets / `.streamlit/secrets.toml` ile verilir; depoya **commit edilmez**
+  (`.gitignore`: `.env`, `.env.*`, `.streamlit/secrets.toml`).
+- Loglar ve hata mesajları `services/http_utils.redact_secrets` ile maskelenir.
+- Bir anahtar sızdıysa derhal iptal edip yenisini üretin; git geçmişinden temizlemek tek başına yeterli değildir.
+
+## Kapsam dışı
+
+Bu uygulama yatırım tavsiyesi vermez; skorlar kalibre edilmemiş sezgisel göstergelerdir.

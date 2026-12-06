@@ -1,9 +1,16 @@
+import math
+
 PLACEHOLDER = "-"
 
 
 def badge_class(text: str):
     text = (text or "").lower()
-    if any(word in text for word in ["long", "guclu", "risk", "destek", "akiyor", "pozitif"]):
+    # SA-55: "risk" tek basina pozitif sayilmaz ("risk off", "yuksek risk" -> short/notr).
+    if any(word in text for word in ["risk off", "risk-off", "riskoff", "yuksek risk"]):
+        return "signal-short"
+    if any(word in text for word in ["risk on", "risk-on", "riskon"]):
+        return "signal-long"
+    if any(word in text for word in ["long", "guclu", "destek", "akiyor", "pozitif"]):
         return "signal-long"
     if any(word in text for word in ["short", "baski", "direnc", "savunmaci", "negatif"]):
         return "signal-short"
@@ -42,7 +49,8 @@ def extract_wall_levels(bids, asks, noise=250, bucket_size=100):
     )
     resistance_price, resistance_volume = strongest_bucket(
         filtered_asks,
-        lambda price: int((price / bucket_size) + 1) * bucket_size,
+        # SA-56: tam katlar (ör. 101000) bir kova yukari kaymaz; tavan kullanilir.
+        lambda price: int(math.ceil(price / bucket_size)) * bucket_size,
     )
 
     distance_support = current_price - support_price

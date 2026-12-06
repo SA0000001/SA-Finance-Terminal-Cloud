@@ -11,14 +11,21 @@ import requests
 
 from domain.analytics import build_alerts, build_analytics_payload
 from domain.market_brief import build_market_brief
-from services.ai_service import _fallback_terminal_report, build_openrouter_client, generate_strategy_report
+from services.ai_service import (
+    FALLBACK_HEADER,
+    _fallback_terminal_report,
+    build_openrouter_client,
+    generate_strategy_report,
+)
 from services.health import build_health_summary
+from services.observability import compact_previous_payload, export_production_artifacts
 from services.market_data import load_terminal_data
 from services.preferences import DEFAULT_PREFERENCES, load_preferences
 
 DEFAULT_MODEL = "google/gemini-2.5-flash"
 DEFAULT_DEPTH = "Derin"
 TELEGRAM_MESSAGE_LIMIT = 2800
+REPORT_SCHEMA_VERSION = 2  # SA-44: kayitli JSON semasi; alan eklendikce artirilir.
 ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
 
 # Rapor arsivi dizini
@@ -79,10 +86,13 @@ def build_bulletin_context(config: RuntimeConfig) -> dict:
     preferences = load_preferences()
     thresholds  = preferences.get("thresholds") or DEFAULT_PREFERENCES["thresholds"]
     data        = load_terminal_data(config.fred_api_key)
+    # SA-42: Onceki calismanin ozet payload'u ile karsilastirma (rejim gecisi / degisim tespiti).
+    previous = load_latest_report(config.slot) or {}
+    previous_payload = previous.get("previous_payload") if isinstance(previous, dict) else None
     return {
         "data":           data,
         "brief":          build_market_brief(data),
-        "analytics":      build_analytics_payload(data),
+        "analytics":      build_analytics_payload(data, previous_payload=previous_payload or None),
         "alerts":         build_alerts(data, thresholds),
         "health_summary": build_health_summary(data.get("_health", {})),
     }
@@ -91,12 +101,22 @@ def build_bulletin_context(config: RuntimeConfig) -> dict:
 def normalize_report_payload(report, context: dict) -> dict:
     fallback = _fallback_terminal_report(context["data"], context["brief"], context["analytics"])
     if not isinstance(report, dict):
-        return {"terminal_report": fallback, "raw": str(report or "").strip()}
+        return {
+            "terminal_report": fallback,
+            "raw": str(report or "").strip(),
+            "fallback_used": True,
+            "fallback_reason": "ai_error",
+        }
+    # SA-03: Etiket eksikligi ai_service tarafindan isaretlenir; burada korunur.
+    fallback_used = bool(report.get("fallback_used")) or not report.get("terminal_report")
     return {
         "terminal_report": str(report.get("terminal_report") or fallback),
         "x_lead":   str(report.get("x_lead") or ""),
         "x_thread": str(report.get("x_thread") or ""),
         "raw":      str(report.get("raw") or "").strip(),
+        "fallback_used": fallback_used,
+        "fallback_reason": report.get("fallback_reason") or ("missing_tag" if fallback_used else None),
+        "validation_warnings": list(report.get("validation_warnings") or []),
     }
 
 
@@ -112,13 +132,14 @@ def generate_bulletin_report(client, context: dict, config: RuntimeConfig) -> tu
             model=config.openrouter_model,
             depth=config.report_depth,
         )
-        return normalize_report_payload(report, context), False
+        normalized = normalize_report_payload(report, context)
+        return normalized, bool(normalized.get("fallback_used"))
     except Exception as exc:
-        print(f"AI raporu uretilemedi, fallback kullaniliyor: {exc}")
+        print(f"AI raporu uretilemedi, fallback kullaniliyor: {type(exc).__name__}")
         return normalize_report_payload(None, context), True
 
 
-# ??? JSON KAYIT / ARSIV ??????????????????????????????????????????????????????
+# --- JSON KAYIT / ARSIV ---
 
 def save_report_to_disk(report: dict, context: dict, config: RuntimeConfig, now: datetime) -> None:
     """
@@ -136,7 +157,10 @@ def save_report_to_disk(report: dict, context: dict, config: RuntimeConfig, now:
         "slot":      config.slot,
         "timestamp": now.isoformat(),
         "date":      now.strftime("%Y-%m-%d"),
-        "time_label": "16:30" if config.slot == "1630" else "22:45",
+        # SA-43: Etiket gercek calisma saatini gosterir (cron gecikmesi gizlenmez).
+        "time_label": now.strftime("%H:%M"),
+        "slot_label": "16:30" if config.slot == "1630" else "22:45",
+        "schema_version": REPORT_SCHEMA_VERSION,
         "regime": {
             "overlay":         _safe(scores.get("overlay")),
             "score":           _safe(scores.get("overall")),
@@ -162,6 +186,10 @@ def save_report_to_disk(report: dict, context: dict, config: RuntimeConfig, now:
             "x_thread":        report.get("x_thread", ""),
         },
         "fallback_used": report.get("fallback_used", False),
+        "fallback_reason": report.get("fallback_reason"),
+        "validation_warnings": report.get("validation_warnings", []),
+        "data_quality": context["analytics"].get("data_quality", {}),
+        "previous_payload": compact_previous_payload(context["analytics"]),
     }
 
     # Her zaman latest dosyasını güncelle
@@ -209,13 +237,14 @@ def list_archive_reports() -> list[dict]:
     return reports
 
 
-# ??? TELEGRAM ????????????????????????????????????????????????????????????????
+# --- TELEGRAM ---
 
 def build_telegram_summary(context: dict, config: RuntimeConfig | None = None, fallback_used: bool = False, now: datetime | None = None) -> str:
     now    = now or datetime.now(ISTANBUL_TZ)
     data   = context["data"]
     scores = context["analytics"].get("scores", {})
     slot_label = ("16:30" if config.slot == "1630" else "22:45") if config else "22:45"
+    quality = context["analytics"].get("data_quality", {}) or {}
     invalidate = " | ".join(scores.get("invalidate_conditions", [])[:1]) or _safe(scores.get("weakest_driver"))
 
     lines = [
@@ -226,9 +255,14 @@ def build_telegram_summary(context: dict, config: RuntimeConfig | None = None, f
         f"Ana surucu: {_safe(scores.get('dominant_driver'))}",
         f"Destek / Direnc: {_safe(data.get('Sup_Wall'))} / {_safe(data.get('Res_Wall'))}",
         f"Ana risk: {invalidate}",
+        # SA-04: Veri kalitesi okuyucuya acikca bildirilir.
+        f"Veri kalitesi: {_safe(quality.get('level'), 'bilinmiyor').upper()} | kapsam %{_safe(quality.get('data_coverage'))}"
+        f" | uyari {len(quality.get('warnings', []) or [])}",
     ]
+    if scores.get("available") is False:
+        lines.append("UYARI: Rejim skoru veri yetersizligi nedeniyle hesaplanamadi.")
     if fallback_used:
-        lines.append("Not: AI yerine fallback bulten kullanildi.")
+        lines.append("Not: AI ciktisi alinamadi; asagidaki bulten otomatik sablondur (veri kosullu).")
     return "\n".join(lines)
 
 
@@ -329,7 +363,7 @@ def send_daily_bulletin(token: str, chat_id: str, summary_text: str, terminal_re
         raise
 
 
-# ??? MAIN ????????????????????????????????????????????????????????????????????
+# --- MAIN ---
 
 def main():
     config = load_runtime_config()
@@ -343,9 +377,16 @@ def main():
     client = build_openrouter_client(config.openrouter_api_key)
     report, fallback_used = generate_bulletin_report(client, context, config)
     report["fallback_used"] = fallback_used
+    if fallback_used and FALLBACK_HEADER not in report["terminal_report"]:
+        report["terminal_report"] = f"{FALLBACK_HEADER}\n\n{report['terminal_report']}"
 
     print("Rapor diske kaydediliyor...")
     save_report_to_disk(report, context, config, now)
+
+    # SA-42: Telemetri (JSONL) ve ham snapshot arsivi; hata bulteni engellemez.
+    artifacts = export_production_artifacts(context["data"], context["analytics"])
+    for warning in artifacts.get("warnings", []):
+        print(f"Observability uyarisi: {warning}")
 
     print("Telegram ozeti hazirlaniyor...")
     summary_text = build_telegram_summary(context, config, fallback_used=fallback_used, now=now)

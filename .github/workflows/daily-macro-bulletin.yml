@@ -2,9 +2,10 @@ name: Daily Macro Bulten
 
 on:
   schedule:
-    # 17:30 Istanbul (UTC+3) = 12:30 UTC
+    # 12:15 UTC = 15:15 Istanbul (UTC+3) → "1630" slotu. GitHub cron gecikmesine karşı ~75 dk erken.
     - cron: "15 12 * * *"
-    # 22:45 Istanbul (UTC+3) = 19:45 UTC
+    # 17:15 UTC = 20:15 Istanbul (UTC+3) → "2245" slotu. Gecikme payı ~2.5 saat.
+    # Not: Bültenin gerçek üretim saati JSON'daki time_label alanında tutulur (SA-43).
     - cron: "15 17 * * *"
 
   workflow_dispatch:
@@ -79,8 +80,7 @@ jobs:
             HOUR=$(date -u +%H)
             MINUTE=$(date -u +%M)
             TIME="${HOUR}${MINUTE}"
-            # 11:30 UTC → 1630 slot
-            # 18:45 UTC → 2245 slot
+            # 14:59 UTC'ye kadar → 1630 slot, sonrası → 2245 slot
             if [ "$HOUR" -le "14" ]; then
               SLOT="1630"
             else

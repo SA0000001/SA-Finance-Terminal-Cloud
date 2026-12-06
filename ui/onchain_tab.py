@@ -485,9 +485,11 @@ def _render_overview_panel(
         ("On-Chain Score",  score_str,                     "0–100",                   "var(--accent)"),
         ("On-Chain Regime", oc.regime,                     "",                        regime_color),
         ("Source Status",   btc_status.upper(),            "",                        ""),
-        ("Latest Date",     latest_date or "N/A",          "Coin Metrics daily",      ""),
+        # SA-23: skorun dayandığı ortak as-of tarihi; SA-22: metrik kapsamı
+        ("As-of Date",      oc.as_of_date or latest_date or "N/A", f"Son satır {latest_date or 'N/A'}", ""),
+        ("Score Coverage",  f"%{oc.coverage_pct:.0f}" if oc.coverage_pct is not None else "N/A", "Skor bileşenleri", ""),
     ]
-    _render_metric_row(overview_items, cols=5)
+    _render_metric_row(overview_items, cols=6)
 
 
 def _render_valuation_panel(oc: OnchainAnalytics, df_computed: Optional[pd.DataFrame]) -> None:
@@ -504,9 +506,10 @@ def _render_valuation_panel(oc: OnchainAnalytics, df_computed: Optional[pd.DataF
 
     items = [
         ("MVRV",                   _fmt_num(mvrv, 2) if mvrv else "N/A",          "Coin Metrics",           ""),
-        ("Estimated NUPL",         _fmt_num(nupl, 4) if nupl is not None else "N/A", "Derived from MVRV",  ""),
-        ("Estimated Realized Cap", _fmt_usd(rcap) if rcap else "N/A",             "Derived",                ""),
-        ("Estimated Realized Price", _fmt_usd(rprice, 0) if rprice else "N/A",    "Derived",                ""),
+        # SA-64: NUPL = 1 − 1/MVRV ve Realized Cap = MCap / MVRV kesin özdeşliklerdir (tahmin değil).
+        ("NUPL (Derived)",         _fmt_num(nupl, 4) if nupl is not None else "N/A", "Exact: 1 − 1/MVRV",  ""),
+        ("Realized Cap (Derived)", _fmt_usd(rcap) if rcap else "N/A",             "Exact: MCap / MVRV",     ""),
+        ("Realized Price (Derived)", _fmt_usd(rprice, 0) if rprice else "N/A",    "Realized Cap / Supply",  ""),
         ("Estimated MVRV Z-Score", _fmt_num(mvrv_z, 2) if mvrv_z is not None else "N/A", "Derived",        "var(--warning)" if mvrv_z and mvrv_z > 5 else ""),
         ("Mayer Multiple",         _fmt_ratio(mayer, 3) if mayer else "N/A",      "Price / MA200",          ""),
         ("Market Cap",             _fmt_usd(mcap) if mcap else "N/A",             "Coin Metrics",           ""),
@@ -517,10 +520,10 @@ def _render_valuation_panel(oc: OnchainAnalytics, df_computed: Optional[pd.DataF
         "<div style='font-size:0.72rem;color:var(--text-muted);line-height:1.5;"
         "padding:8px 10px;border-radius:6px;border:1px solid var(--border);"
         "background:rgba(255,255,255,0.02);margin-top:8px'>"
-        "Estimated NUPL, Estimated Realized Cap, Estimated Realized Price ve "
-        "Estimated MVRV Z-Score; Coin Metrics MVRV ve Market Cap verilerinden "
-        "türetilmiş yaklaşık metriklerdir. Doğrudan resmi NUPL / Realized Cap "
-        "/ Z-Score serisi değildir."
+        "NUPL ve Realized Cap/Price, Coin Metrics MVRV ve Market Cap verilerinden "
+        "kesin özdeşliklerle türetilir (Derived). Estimated MVRV Z-Score ise yalnızca "
+        "o güne kadarki verinin genişleyen standart sapmasıyla hesaplanan yaklaşık bir "
+        "göstergedir; resmi Z-Score serisiyle birebir aynı değildir."
         "</div>",
         unsafe_allow_html=True,
     )
@@ -990,15 +993,30 @@ def render_onchain_tab() -> None:
     )
     st.markdown(status_html, unsafe_allow_html=True)
 
+    # SA-18: Veri tarihi eskiyse kaynak "live" olsa bile belirgin uyarı.
+    stale_sources = [
+        f"{name} ({r.latest_date or '?'}, {r.data_age_days if r.data_age_days is not None else '?'} gün)"
+        for name, r in (("BTC", btc_r), ("USDT", usdt_r), ("USDC", usdc_r))
+        if getattr(r, "stale", False) and r.source_status != "unavailable"
+    ]
+    if stale_sources:
+        st.warning("STALE on-chain veri (> 3 gün): " + ", ".join(stale_sources) + ". Skoru dikkatle yorumla.")
+
     all_missing = btc_r.missing_columns + usdt_r.missing_columns + usdc_r.missing_columns
     if all_missing:
         st.warning(f"Bazı kolonlar eksik: {', '.join(all_missing)}")
 
     if oc.regime == "UNAVAILABLE":
-        st.error(
-            "On-chain veri şu an mevcut değil. Coin Metrics API ve GitHub CSV erişimi başarısız "
-            "ve lokal cache de bulunamadı. Tekrar denemek için 'Veriyi Yenile' butonunu kullan."
-        )
+        if oc.coverage_pct is not None and btc_r.source_status != "unavailable":
+            st.error(
+                f"On-chain skor üretilemedi: metrik kapsamı %{oc.coverage_pct:.0f} (< %60). "
+                "Eksik veri nötr (50) sayılmaz."
+            )
+        else:
+            st.error(
+                "On-chain veri şu an mevcut değil. Coin Metrics API ve GitHub CSV erişimi başarısız "
+                "ve lokal cache de bulunamadı. Tekrar denemek için 'Veriyi Yenile' butonunu kullan."
+            )
         if oc.warnings:
             with st.expander("Teknik Detaylar", expanded=False):
                 for w in oc.warnings:
@@ -1025,8 +1043,8 @@ def render_onchain_tab() -> None:
         "padding:10px 14px;border-radius:6px;border:1px solid var(--border-soft);"
         "background:rgba(255,255,255,0.01)'>"
         "Kaynak: Coin Metrics Community Data (coinmetrics.io). "
-        "Estimated NUPL, Estimated Realized Cap, Estimated Realized Price ve "
-        "Estimated MVRV Z-Score türetilmiş yaklaşık metriklerdir; "
+        "NUPL ve Realized Cap/Price MVRV'den kesin özdeşlikle türetilir; "
+        "Estimated MVRV Z-Score yaklaşık bir göstergedir ve "
         "resmi Glassnode veya CryptoQuant serilerinin birebir karşılığı değildir. "
         "Bu sayfa finansal tavsiye içermez; yalnızca veri rejimi yorumlar."
         "</div>",

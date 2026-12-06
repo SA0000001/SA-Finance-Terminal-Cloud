@@ -63,7 +63,9 @@ def test_ews_orderbook_parser_supports_turkish_signals():
     payload = build_analytics_payload(_base_payload())
     ews = payload["decision"]["ews"]
     orderbook_component = _find_component(ews["components"], "orderbook")
-    assert orderbook_component["score"] >= 70
+    # SA-31: Seviye yakınlığı "güç" değildir; tek yönlü net seviye artık 62 puan alır.
+    assert orderbook_component["score"] >= 60
+    assert orderbook_component["available"] is True
     assert ews["bias"] == "LONG"
 
 
@@ -105,7 +107,7 @@ def test_eth_fallback_keeps_crypto_coverage_controlled_when_eth_change_missing()
     assert all(asset["value"] is not None for asset in crypto_region["assets"])
 
 
-def test_asia_score_moves_toward_neutral_when_shcomp_data_missing():
+def test_asia_missing_shcomp_is_excluded_not_counted_as_neutral_and_lowers_confidence():
     with_csi = build_risk_on_off(_base_payload())
 
     without_csi_data = _base_payload()
@@ -115,8 +117,12 @@ def test_asia_score_moves_toward_neutral_when_shcomp_data_missing():
     asia_with = _find_region(with_csi["regions"], "ASIA")
     asia_without = _find_region(without_csi["regions"], "ASIA")
 
+    # SA-01/SA-10: Eksik varlık nötr 50 olarak sayılmaz; skor mevcut varlıklarla yeniden normalize edilir,
+    # kapsam düşüşü ise güven ve kapsam kalitesine yansır.
     assert asia_without["coverage"] == "2/3"
-    assert abs(asia_without["score"] - 50) <= abs(asia_with["score"] - 50)
+    assert asia_without["coverage_quality"] == "PARTIAL"
+    assert asia_without["confidence_score"] < asia_with["confidence_score"]
+    assert asia_without["score"] > 50
 
 
 def test_phase_side_and_playbook_are_derived_for_extreme_regimes():

@@ -36,8 +36,17 @@ def is_missing(value) -> bool:
     return clean_text(value).strip() in {PLACEHOLDER, "", "None"}
 
 
-def display_value(value, fallback: str = "�") -> str:
+def display_value(value, fallback: str = "—") -> str:
     return fallback if is_missing(value) else clean_text(value)
+
+
+def safe_external_url(value) -> str:
+    """SA-62: Yalnizca http(s) baglantilarina izin verilir; javascript:/data: vb. "#" olur."""
+    url = str(value or "").strip()
+    lowered = url.lower()
+    if lowered.startswith(("http://", "https://")):
+        return url
+    return "#"
 
 
 def esc(value) -> str:

@@ -5,8 +5,8 @@ import ssl
 import string
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
 
+import numpy as np
 import pandas as pd
 import requests
 import streamlit as st
@@ -20,13 +20,32 @@ from services.health import HealthRecorder
 from services.http_utils import LOGGER, FetchError, safe_fetch_json, safe_fetch_text
 
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
-ETF_FLOW_COLUMNS = ("IBIT", "FBTC", "BITB", "ARKB", "BTCO", "EZBC", "BRRR", "HODL", "BTCW", "MSBT", "GBTC", "BTC", "TOTAL")
+ETF_FLOW_COLUMNS = (
+    "IBIT",
+    "FBTC",
+    "BITB",
+    "ARKB",
+    "BTCO",
+    "EZBC",
+    "BRRR",
+    "HODL",
+    "BTCW",
+    "MSBT",
+    "GBTC",
+    "BTC",
+    "TOTAL",
+)
 ETF_FLOW_LAYOUTS = (
     ETF_FLOW_COLUMNS,
     tuple(symbol for symbol in ETF_FLOW_COLUMNS if symbol != "MSBT"),
 )
 ETF_PLACEHOLDERS = {"", "-", "—"}
 PLACEHOLDER = "—"
+# OKX /api/v5/rubik/stat/taker-volume yanıt satırı: [ts, sellVol, buyVol]
+OKX_TAKER_SELL_INDEX = 1
+OKX_TAKER_BUY_INDEX = 2
+# SA-08: ETF akışı bu kadar iş gününden eskiyse skordan çıkarılır (analytics tarafında ETF_FLOW_STALE kontrolü).
+ETF_FLOW_MAX_AGE_BUSINESS_DAYS = 3
 TEXT_ACCEPT = "text/plain, text/markdown, */*"
 HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 # r.jina.ai artık API key'siz istekleri agresif rate-limit'liyor ("lowest-trust pool"),
@@ -60,33 +79,34 @@ ETF_FLOW_DATE_RE = re.compile(r"^\d{2}\s+[A-Za-z]{3}\s+\d{4}$")
 # TW sembol eşleme tablosu: terminal_key → (tv_symbol, para_birimi_suffix)
 TV_SYMBOL_MAP: dict[str, tuple[str, str]] = {
     # Emtia
-    "OIL":    ("NYMEX:CL1!",  "$"),   # WTI Crude — sürekli kontrat
-    "GOLD":   ("COMEX:GC1!",  "$"),   # Altın
-    "SILVER": ("COMEX:SI1!",  "$"),   # Gümüş
-    "NATGAS": ("NYMEX:NG1!",  "$"),   # Doğalgaz
-    "COPPER": ("COMEX:HG1!",  "$"),   # Bakır
+    "OIL": ("NYMEX:CL1!", "$"),  # WTI Crude — sürekli kontrat
+    "GOLD": ("COMEX:GC1!", "$"),  # Altın
+    "SILVER": ("COMEX:SI1!", "$"),  # Gümüş
+    "NATGAS": ("NYMEX:NG1!", "$"),  # Doğalgaz
+    "COPPER": ("COMEX:HG1!", "$"),  # Bakır
     # Endeksler
-    "SP500":  ("SP:SPX",      ""),
-    "NASDAQ": ("NASDAQ:NDX",  ""),
-    "DAX":    ("XETR:DAX",    ""),
-    "NIKKEI": ("INDEX:NKY",   ""),
-    "HSI":    ("HSI:HSI",     ""),
-    "SHCOMP": ("SSE:000001",  ""),
-    "BIST100":("BIST:XU100",  ""),
+    "SP500": ("SP:SPX", ""),
+    "NASDAQ": ("NASDAQ:NDX", ""),
+    "DAX": ("XETR:DAX", ""),
+    "NIKKEI": ("INDEX:NKY", ""),
+    "HSI": ("HSI:HSI", ""),
+    "SHCOMP": ("SSE:000001", ""),
+    "BIST100": ("BIST:XU100", ""),
     # FX & Faiz
-    "DXY":    ("TVC:DXY",     ""),
-    "US10Y":  ("TVC:US10Y",   "%"),
-    "EURUSD": ("FX:EURUSD",   ""),
-    "GBPUSD": ("FX:GBPUSD",   ""),
-    "USDJPY": ("FX:USDJPY",   ""),
-    "USDTRY": ("FX:USDTRY",   ""),
-    "USDCHF": ("FX:USDCHF",   ""),
-    "AUDUSD": ("FX:AUDUSD",   ""),
+    "DXY": ("TVC:DXY", ""),
+    "US10Y": ("TVC:US10Y", "%"),
+    "EURUSD": ("FX:EURUSD", ""),
+    "GBPUSD": ("FX:GBPUSD", ""),
+    "USDJPY": ("FX:USDJPY", ""),
+    "USDTRY": ("FX:USDTRY", ""),
+    "USDCHF": ("FX:USDCHF", ""),
+    "AUDUSD": ("FX:AUDUSD", ""),
 }
 
 
 def _tv_rand(k: int = 12) -> str:
     import random
+
     return "".join(random.choices(string.ascii_lowercase, k=k))
 
 
@@ -132,13 +152,12 @@ def _tv_fetch_daily_bars(tv_symbol: str, n_bars: int = 3) -> list[dict]:
                 ws.close()
 
     def on_open(ws):
-        ws.send(_tv_msg("set_auth_token",       ["unauthorized_user_token"]))
+        ws.send(_tv_msg("set_auth_token", ["unauthorized_user_token"]))
         ws.send(_tv_msg("chart_create_session", [cs, ""]))
         ws.send(_tv_msg("quote_create_session", [qs]))
-        ws.send(_tv_msg("quote_add_symbols",    [qs, tv_symbol, {"flags": ["force_permission"]}]))
-        ws.send(_tv_msg("resolve_symbol",       [cs, "sds_sym_1",
-            f'={{"symbol":"{tv_symbol}","adjustment":"splits"}}']))
-        ws.send(_tv_msg("create_series",        [cs, "sds_1", "s1", "sds_sym_1", "1D", n_bars]))
+        ws.send(_tv_msg("quote_add_symbols", [qs, tv_symbol, {"flags": ["force_permission"]}]))
+        ws.send(_tv_msg("resolve_symbol", [cs, "sds_sym_1", f'={{"symbol":"{tv_symbol}","adjustment":"splits"}}']))
+        ws.send(_tv_msg("create_series", [cs, "sds_1", "s1", "sds_sym_1", "1D", n_bars]))
 
     _WS_TIMEOUT = 20  # WebSocket bağlantısı için toplam zaman aşımı (saniye)
 
@@ -154,7 +173,8 @@ def _tv_fetch_daily_bars(tv_symbol: str, n_bars: int = 3) -> list[dict]:
                 on_error=lambda ws, e: None,
                 on_close=lambda ws, *a: None,
             ).run_forever(
-                sslopt={"cert_reqs": ssl.CERT_NONE},
+                # SA-49: TLS sertifika doğrulaması açık.
+                sslopt={"cert_reqs": ssl.CERT_REQUIRED},
                 ping_interval=10,
                 ping_timeout=8,
             )
@@ -185,7 +205,7 @@ def _tv_quote(tv_symbol: str) -> dict | None:
     if not price or not prev_close or prev_close == 0:
         return None
     return {
-        "price":      price,
+        "price": price,
         "change_pct": (price - prev_close) / prev_close * 100,
     }
 
@@ -214,8 +234,8 @@ def _load_tv_group(
         if result is None:
             raise ValueError(f"{tv_sym} için veri alınamadı")
         return {
-            key:          value_template.format(value=result["price"]),
-            f"{key}_C":   f"{result['change_pct']:.2f}%",
+            key: value_template.format(value=result["price"]),
+            f"{key}_C": f"{result['change_pct']:.2f}%",
         }
 
     with ThreadPoolExecutor(max_workers=min(4, len(keys))) as executor:
@@ -234,8 +254,6 @@ def _load_tv_group(
         recorder.success(source, latency)
     else:
         recorder.failure(source, "; ".join(failures) or "No TV data", latency)
-
-
 
 
 def _cache_data_headless_safe(*cache_args, **cache_kwargs):
@@ -404,25 +422,28 @@ def _compute_stock_fng() -> dict:
       6. Safe Haven Demand   (%14.3) — TLT vs SPY relatif perf
       7. Junk Bond Demand    (%14.3) — HYG vs LQD spread (yield proxy)
     """
-    import numpy as np
 
     def _label(s: int) -> str:
-        if s >= 75: return "Extreme Greed"
-        if s >= 56: return "Greed"
-        if s >= 45: return "Neutral"
-        if s >= 25: return "Fear"
+        if s >= 75:
+            return "Extreme Greed"
+        if s >= 56:
+            return "Greed"
+        if s >= 45:
+            return "Neutral"
+        if s >= 25:
+            return "Fear"
         return "Extreme Fear"
 
     # --- 1. CNN API dene ---
     cnn_score = _fetch_cnn_fng()
     if cnn_score is not None:
         return {
-            "STOCK_FNG_NUM":   cnn_score,
-            "STOCK_FNG":       f"{cnn_score} ({_label(cnn_score)})",
+            "STOCK_FNG_NUM": cnn_score,
+            "STOCK_FNG": f"{cnn_score} ({_label(cnn_score)})",
             "STOCK_FNG_LABEL": _label(cnn_score),
-            "STOCK_FNG_VIX":   0,
-            "STOCK_FNG_MOM":   0,
-            "STOCK_FNG_BRD":   0,
+            "STOCK_FNG_VIX": 0,
+            "STOCK_FNG_MOM": 0,
+            "STOCK_FNG_BRD": 0,
             "STOCK_FNG_SOURCE": "CNN",
         }
 
@@ -430,7 +451,10 @@ def _compute_stock_fng() -> dict:
     try:
         tickers = yf.download(
             ["^VIX", "^GSPC", "SPY", "RSP", "TLT", "HYG", "LQD"],
-            period="130d", interval="1d", progress=False, auto_adjust=True,
+            period="130d",
+            interval="1d",
+            progress=False,
+            auto_adjust=True,
         )
         close = tickers["Close"]
 
@@ -444,8 +468,8 @@ def _compute_stock_fng() -> dict:
         # 2. Stock Price Strength — RSP 52-week high/low proximity proxy
         rsp = close["RSP"].dropna()
         rsp_now = float(rsp.iloc[-1])
-        rsp_52h = float(rsp.iloc[-min(252, len(rsp)):].max())
-        rsp_52l = float(rsp.iloc[-min(252, len(rsp)):].min())
+        rsp_52h = float(rsp.iloc[-min(252, len(rsp)) :].max())
+        rsp_52l = float(rsp.iloc[-min(252, len(rsp)) :].min())
         if rsp_52h > rsp_52l:
             strength_score = max(0, min(100, int((rsp_now - rsp_52l) / (rsp_52h - rsp_52l) * 100)))
         else:
@@ -487,33 +511,35 @@ def _compute_stock_fng() -> dict:
 
         # Composite — 7 eşit ağırlık (CNN metodolojisi)
         weight = 1 / 7
-        composite = int(round(
-            momentum_score * weight +
-            strength_score * weight +
-            breadth_score  * weight +
-            pcr_score      * weight +
-            vix_score      * weight +
-            safe_score     * weight +
-            junk_score     * weight
-        ))
+        composite = int(
+            round(
+                momentum_score * weight
+                + strength_score * weight
+                + breadth_score * weight
+                + pcr_score * weight
+                + vix_score * weight
+                + safe_score * weight
+                + junk_score * weight
+            )
+        )
 
         return {
-            "STOCK_FNG_NUM":    composite,
-            "STOCK_FNG":        f"{composite} ({_label(composite)})",
-            "STOCK_FNG_LABEL":  _label(composite),
-            "STOCK_FNG_VIX":    vix_score,
-            "STOCK_FNG_MOM":    momentum_score,
-            "STOCK_FNG_BRD":    breadth_score,
+            "STOCK_FNG_NUM": composite,
+            "STOCK_FNG": f"{composite} ({_label(composite)})",
+            "STOCK_FNG_LABEL": _label(composite),
+            "STOCK_FNG_VIX": vix_score,
+            "STOCK_FNG_MOM": momentum_score,
+            "STOCK_FNG_BRD": breadth_score,
             "STOCK_FNG_SOURCE": "yfinance",
         }
     except Exception:
         return {
-            "STOCK_FNG_NUM":    0,
-            "STOCK_FNG":        PLACEHOLDER,
-            "STOCK_FNG_LABEL":  PLACEHOLDER,
-            "STOCK_FNG_VIX":    0,
-            "STOCK_FNG_MOM":    0,
-            "STOCK_FNG_BRD":    0,
+            "STOCK_FNG_NUM": 0,
+            "STOCK_FNG": PLACEHOLDER,
+            "STOCK_FNG_LABEL": PLACEHOLDER,
+            "STOCK_FNG_VIX": 0,
+            "STOCK_FNG_MOM": 0,
+            "STOCK_FNG_BRD": 0,
             "STOCK_FNG_SOURCE": "error",
         }
 
@@ -619,7 +645,17 @@ def _resolve_etf_flow_values(raw_values):
 
 
 def _has_populated_etf_values(values):
-    return sum(value not in ETF_PLACEHOLDERS for value in values[:-1]) > 0
+    """SA-08: Satır ancak TOTAL hücresi doluysa 'tam' kabul edilir.
+
+    Gün içinde Farside yalnızca bazı ETF'leri (ör. IBIT) doldurduğunda TOTAL "-" kalır;
+    böyle kısmi bir satır seçilirse ETF_FLOW_TOTAL eksik kalıp skor nötre çekiliyordu.
+    Artık kısmi satır atlanır ve bir önceki tam satıra düşülür.
+    """
+    if not values:
+        return False
+    total_populated = values[-1] not in ETF_PLACEHOLDERS
+    any_fund_populated = sum(value not in ETF_PLACEHOLDERS for value in values[:-1]) > 0
+    return total_populated and any_fund_populated
 
 
 def _parse_latest_etf_flow_pipe_row(flow_text):
@@ -1141,8 +1177,10 @@ def fetch_live_market_cap_segments():
         else:
             # Kismi: TOTAL geldi ama bazi semboller eksik
             missing = [s for s in cap_symbols if s not in tradingview_parsed]
-            health.success(
+            # SA-40: Kısmi başarı "success" değil "partial" olarak kaydedilir.
+            health.partial(
                 "TradingView Market Cap",
+                f"partial: missing {', '.join(missing)}",
                 latency,
                 stale_after_seconds=300,
             )
@@ -1372,9 +1410,14 @@ def _legacy_veri_motoru(fred_api_key=""):
             headers=HEADERS,
         )
         dom_val = float(data["Dom"].replace("%", "")) if data.get("Dom") != PLACEHOLDER else 0
-        total_mc = float(data["Total_MCap_Num"]) if data.get("Total_MCap_Num") else (
-            float(data["BTC_MCap"].replace("$", "").replace("B", "")) * 1e9 / (dom_val / 100)
-            if dom_val > 0 and data.get("BTC_MCap") != PLACEHOLDER else 0
+        total_mc = (
+            float(data["Total_MCap_Num"])
+            if data.get("Total_MCap_Num")
+            else (
+                float(data["BTC_MCap"].replace("$", "").replace("B", "")) * 1e9 / (dom_val / 100)
+                if dom_val > 0 and data.get("BTC_MCap") != PLACEHOLDER
+                else 0
+            )
         )
         if total_mc > 0:
             eth_market_cap = float(eth_dom_response.payload["quotes"]["USD"]["market_cap"])
@@ -1430,26 +1473,34 @@ def _legacy_veri_motoru(fred_api_key=""):
 
     # ── Endeksler: TradingView önce, yfinance fallback ───────────────────────
     _load_tv_group(
-        data, health, "TradingView Indices",
+        data,
+        health,
+        "TradingView Indices",
         ["SP500", "NASDAQ", "DAX", "NIKKEI", "HSI", "SHCOMP", "BIST100"],
         value_template="{value:,.2f}",
     )
     # TW'den gelmeyen / eksik kalan semboller için yfinance fallback
-    _tv_missing_indices = {k: v for k, v in {
-        "SP500":   "^GSPC",
-        "NASDAQ":  "^IXIC",
-        "DOW":     "^DJI",
-        "DAX":     "^GDAXI",
-        "FTSE":    "^FTSE",
-        "NIKKEI":  "^N225",
-        "HSI":     "^HSI",
-        "SHCOMP":  ("000001.SS", "^SSEC"),
-        "BIST100": "XU100.IS",
-        "VIX":     "^VIX",
-    }.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER}
+    _tv_missing_indices = {
+        k: v
+        for k, v in {
+            "SP500": "^GSPC",
+            "NASDAQ": "^IXIC",
+            "DOW": "^DJI",
+            "DAX": "^GDAXI",
+            "FTSE": "^FTSE",
+            "NIKKEI": "^N225",
+            "HSI": "^HSI",
+            "SHCOMP": ("000001.SS", "^SSEC"),
+            "BIST100": "XU100.IS",
+            "VIX": "^VIX",
+        }.items()
+        if data.get(k, PLACEHOLDER) == PLACEHOLDER
+    }
     if _tv_missing_indices:
         _load_yfinance_change_group(
-            data, health, "yFinance Indices (fallback)",
+            data,
+            health,
+            "yFinance Indices (fallback)",
             _tv_missing_indices,
             period="10d",
             value_template="{value:,.2f}",
@@ -1457,21 +1508,29 @@ def _legacy_veri_motoru(fred_api_key=""):
 
     # ── Emtia: TradingView önce, yfinance fallback ───────────────────────────
     _load_tv_group(
-        data, health, "TradingView Commodities",
+        data,
+        health,
+        "TradingView Commodities",
         ["OIL", "GOLD", "SILVER", "NATGAS", "COPPER"],
         value_template="${value:,.2f}",
     )
-    _tv_missing_comm = {k: v for k, v in {
-        "GOLD":   "GC=F",
-        "SILVER": "SI=F",
-        "OIL":    "CL=F",
-        "NATGAS": "NG=F",
-        "COPPER": "HG=F",
-        "WHEAT":  "ZW=F",
-    }.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER}
+    _tv_missing_comm = {
+        k: v
+        for k, v in {
+            "GOLD": "GC=F",
+            "SILVER": "SI=F",
+            "OIL": "CL=F",
+            "NATGAS": "NG=F",
+            "COPPER": "HG=F",
+            "WHEAT": "ZW=F",
+        }.items()
+        if data.get(k, PLACEHOLDER) == PLACEHOLDER
+    }
     if _tv_missing_comm:
         _load_yfinance_change_group(
-            data, health, "yFinance Commodities (fallback)",
+            data,
+            health,
+            "yFinance Commodities (fallback)",
             _tv_missing_comm,
             period="5d",
             value_template="${value:,.2f}",
@@ -1479,28 +1538,35 @@ def _legacy_veri_motoru(fred_api_key=""):
 
     # ── FX & Faiz: TradingView önce, yfinance fallback ──────────────────────
     _load_tv_group(
-        data, health, "TradingView FX",
+        data,
+        health,
+        "TradingView FX",
         ["DXY", "EURUSD", "GBPUSD", "USDJPY", "USDTRY", "USDCHF", "AUDUSD", "US10Y"],
         value_template="{value:.4f}",
     )
-    _tv_missing_fx = {k: v for k, v in {
-        "DXY":    "DX-Y.NYB",
-        "EURUSD": "EURUSD=X",
-        "GBPUSD": "GBPUSD=X",
-        "USDJPY": "JPY=X",
-        "USDTRY": "TRY=X",
-        "USDCHF": "CHF=X",
-        "AUDUSD": "AUDUSD=X",
-        "US10Y":  "^TNX",
-    }.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER}
+    _tv_missing_fx = {
+        k: v
+        for k, v in {
+            "DXY": "DX-Y.NYB",
+            "EURUSD": "EURUSD=X",
+            "GBPUSD": "GBPUSD=X",
+            "USDJPY": "JPY=X",
+            "USDTRY": "TRY=X",
+            "USDCHF": "CHF=X",
+            "AUDUSD": "AUDUSD=X",
+            "US10Y": "^TNX",
+        }.items()
+        if data.get(k, PLACEHOLDER) == PLACEHOLDER
+    }
     if _tv_missing_fx:
         _load_yfinance_change_group(
-            data, health, "yFinance FX (fallback)",
+            data,
+            health,
+            "yFinance FX (fallback)",
             _tv_missing_fx,
             period="5d",
             value_template="{value:.4f}",
         )
-
 
     correlation_payload = None
     correlation_latency = None
@@ -1509,7 +1575,13 @@ def _legacy_veri_motoru(fred_api_key=""):
         closes = correlation_payload["Close"]
         if closes.empty:
             raise ValueError("correlation series is empty")
-        correlation_matrix = closes.corr()
+        # SA-38: Seviye korelasyonu sahte (spurious) sonuç verir; ortak işlem günlerinde log-getiri korelasyonu.
+        common = closes.dropna().astype(float)
+        gross = common / common.shift(1)
+        log_returns = np.log(gross.where(gross > 0)).dropna()
+        if len(log_returns) < 10:
+            raise ValueError("not enough overlapping return observations for correlation")
+        correlation_matrix = log_returns.corr()
         data["Corr_SP500"] = round(correlation_matrix.loc["BTC-USD", "^GSPC"], 2)
         data["Corr_Gold"] = round(correlation_matrix.loc["BTC-USD", "GC=F"], 2)
         health.success("yFinance Correlation", correlation_latency)
@@ -1731,11 +1803,17 @@ def _legacy_veri_motoru(fred_api_key=""):
         stock_fng = _compute_stock_fng()
         data.update(stock_fng)
     except Exception:
-        _set_defaults(data, {
-            "STOCK_FNG_NUM": 0, "STOCK_FNG": PLACEHOLDER,
-            "STOCK_FNG_LABEL": PLACEHOLDER, "STOCK_FNG_VIX": 0,
-            "STOCK_FNG_MOM": 0, "STOCK_FNG_BRD": 0,
-        })
+        _set_defaults(
+            data,
+            {
+                "STOCK_FNG_NUM": 0,
+                "STOCK_FNG": PLACEHOLDER,
+                "STOCK_FNG_LABEL": PLACEHOLDER,
+                "STOCK_FNG_VIX": 0,
+                "STOCK_FNG_MOM": 0,
+                "STOCK_FNG_BRD": 0,
+            },
+        )
 
     coindesk_response = None
     try:
@@ -1938,9 +2016,14 @@ def _fetch_market_snapshot():
             headers=HEADERS,
         )
         dom_val = float(data["Dom"].replace("%", "")) if data.get("Dom") != PLACEHOLDER else 0
-        total_mc = float(data["Total_MCap_Num"]) if data.get("Total_MCap_Num") else (
-            float(data["BTC_MCap"].replace("$", "").replace("B", "")) * 1e9 / (dom_val / 100)
-            if dom_val > 0 and data.get("BTC_MCap") != PLACEHOLDER else 0
+        total_mc = (
+            float(data["Total_MCap_Num"])
+            if data.get("Total_MCap_Num")
+            else (
+                float(data["BTC_MCap"].replace("$", "").replace("B", "")) * 1e9 / (dom_val / 100)
+                if dom_val > 0 and data.get("BTC_MCap") != PLACEHOLDER
+                else 0
+            )
         )
         if total_mc > 0:
             data["ETH_Dom"] = f"%{float(eth_dom_response.payload['quotes']['USD']['market_cap'])/total_mc*100:.2f}"
@@ -1961,45 +2044,102 @@ def _fetch_market_snapshot():
 
     yfinance_tasks = {
         "etfs": lambda: _load_yfinance_etfs(data, health),
-        "indices": lambda: _load_tv_group(
-            data, health, "TradingView Indices",
-            ["SP500", "NASDAQ", "DAX", "NIKKEI", "HSI", "SHCOMP", "BIST100"],
-            value_template="{value:,.2f}",
-        ) or _load_yfinance_change_group(
-            data, health, "yFinance Indices (fallback)",
-            {k: v for k, v in {
-                "SP500": "^GSPC", "NASDAQ": "^IXIC", "DOW": "^DJI",
-                "DAX": "^GDAXI", "FTSE": "^FTSE", "NIKKEI": "^N225",
-                "HSI": "^HSI", "SHCOMP": ("000001.SS", "^SSEC"),
-                "BIST100": "XU100.IS", "VIX": "^VIX",
-            }.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER},
-            period="10d", value_template="{value:,.2f}",
-        ) if any(data.get(k, PLACEHOLDER) == PLACEHOLDER for k in ["SP500","NASDAQ","DAX","NIKKEI","HSI"]) else None,
-        "commodities": lambda: _load_tv_group(
-            data, health, "TradingView Commodities",
-            ["OIL", "GOLD", "SILVER", "NATGAS", "COPPER"],
-            value_template="${value:,.2f}",
-        ) or _load_yfinance_change_group(
-            data, health, "yFinance Commodities (fallback)",
-            {k: v for k, v in {
-                "GOLD": "GC=F", "SILVER": "SI=F", "OIL": "CL=F",
-                "NATGAS": "NG=F", "COPPER": "HG=F", "WHEAT": "ZW=F",
-            }.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER},
-            period="5d", value_template="${value:,.2f}",
-        ) if any(data.get(k, PLACEHOLDER) == PLACEHOLDER for k in ["OIL","GOLD","SILVER"]) else None,
-        "fx": lambda: _load_tv_group(
-            data, health, "TradingView FX",
-            ["DXY", "EURUSD", "GBPUSD", "USDJPY", "USDTRY", "USDCHF", "AUDUSD", "US10Y"],
-            value_template="{value:.4f}",
-        ) or _load_yfinance_change_group(
-            data, health, "yFinance FX (fallback)",
-            {k: v for k, v in {
-                "DXY": "DX-Y.NYB", "EURUSD": "EURUSD=X", "GBPUSD": "GBPUSD=X",
-                "USDJPY": "JPY=X", "USDTRY": "TRY=X", "USDCHF": "CHF=X",
-                "AUDUSD": "AUDUSD=X", "US10Y": "^TNX",
-            }.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER},
-            period="5d", value_template="{value:.4f}",
-        ) if any(data.get(k, PLACEHOLDER) == PLACEHOLDER for k in ["DXY","EURUSD","US10Y"]) else None,
+        "indices": lambda: (
+            _load_tv_group(
+                data,
+                health,
+                "TradingView Indices",
+                ["SP500", "NASDAQ", "DAX", "NIKKEI", "HSI", "SHCOMP", "BIST100"],
+                value_template="{value:,.2f}",
+            )
+            or _load_yfinance_change_group(
+                data,
+                health,
+                "yFinance Indices (fallback)",
+                {
+                    k: v
+                    for k, v in {
+                        "SP500": "^GSPC",
+                        "NASDAQ": "^IXIC",
+                        "DOW": "^DJI",
+                        "DAX": "^GDAXI",
+                        "FTSE": "^FTSE",
+                        "NIKKEI": "^N225",
+                        "HSI": "^HSI",
+                        "SHCOMP": ("000001.SS", "^SSEC"),
+                        "BIST100": "XU100.IS",
+                        "VIX": "^VIX",
+                    }.items()
+                    if data.get(k, PLACEHOLDER) == PLACEHOLDER
+                },
+                period="10d",
+                value_template="{value:,.2f}",
+            )
+            if any(data.get(k, PLACEHOLDER) == PLACEHOLDER for k in ["SP500", "NASDAQ", "DAX", "NIKKEI", "HSI"])
+            else None
+        ),
+        "commodities": lambda: (
+            _load_tv_group(
+                data,
+                health,
+                "TradingView Commodities",
+                ["OIL", "GOLD", "SILVER", "NATGAS", "COPPER"],
+                value_template="${value:,.2f}",
+            )
+            or _load_yfinance_change_group(
+                data,
+                health,
+                "yFinance Commodities (fallback)",
+                {
+                    k: v
+                    for k, v in {
+                        "GOLD": "GC=F",
+                        "SILVER": "SI=F",
+                        "OIL": "CL=F",
+                        "NATGAS": "NG=F",
+                        "COPPER": "HG=F",
+                        "WHEAT": "ZW=F",
+                    }.items()
+                    if data.get(k, PLACEHOLDER) == PLACEHOLDER
+                },
+                period="5d",
+                value_template="${value:,.2f}",
+            )
+            if any(data.get(k, PLACEHOLDER) == PLACEHOLDER for k in ["OIL", "GOLD", "SILVER"])
+            else None
+        ),
+        "fx": lambda: (
+            _load_tv_group(
+                data,
+                health,
+                "TradingView FX",
+                ["DXY", "EURUSD", "GBPUSD", "USDJPY", "USDTRY", "USDCHF", "AUDUSD", "US10Y"],
+                value_template="{value:.4f}",
+            )
+            or _load_yfinance_change_group(
+                data,
+                health,
+                "yFinance FX (fallback)",
+                {
+                    k: v
+                    for k, v in {
+                        "DXY": "DX-Y.NYB",
+                        "EURUSD": "EURUSD=X",
+                        "GBPUSD": "GBPUSD=X",
+                        "USDJPY": "JPY=X",
+                        "USDTRY": "TRY=X",
+                        "USDCHF": "CHF=X",
+                        "AUDUSD": "AUDUSD=X",
+                        "US10Y": "^TNX",
+                    }.items()
+                    if data.get(k, PLACEHOLDER) == PLACEHOLDER
+                },
+                period="5d",
+                value_template="{value:.4f}",
+            )
+            if any(data.get(k, PLACEHOLDER) == PLACEHOLDER for k in ["DXY", "EURUSD", "US10Y"])
+            else None
+        ),
         "breadth": lambda: _load_yfinance_change_group(
             data,
             health,
@@ -2028,7 +2168,13 @@ def _fetch_market_snapshot():
         closes = correlation_payload["Close"]
         if closes.empty:
             raise ValueError("correlation series is empty")
-        correlation_matrix = closes.corr()
+        # SA-38: Seviye korelasyonu sahte (spurious) sonuç verir; ortak işlem günlerinde log-getiri korelasyonu.
+        common = closes.dropna().astype(float)
+        gross = common / common.shift(1)
+        log_returns = np.log(gross.where(gross > 0)).dropna()
+        if len(log_returns) < 10:
+            raise ValueError("not enough overlapping return observations for correlation")
+        correlation_matrix = log_returns.corr()
         data["Corr_SP500"] = round(correlation_matrix.loc["BTC-USD", "^GSPC"], 2)
         data["Corr_Gold"] = round(correlation_matrix.loc["BTC-USD", "GC=F"], 2)
         health.success("yFinance Correlation", correlation_latency)
@@ -2297,11 +2443,17 @@ def _fetch_sentiment_snapshot():
         stock_fng = _compute_stock_fng()
         data.update(stock_fng)
     except Exception:
-        _set_defaults(data, {
-            "STOCK_FNG_NUM": 0, "STOCK_FNG": PLACEHOLDER,
-            "STOCK_FNG_LABEL": PLACEHOLDER, "STOCK_FNG_VIX": 0,
-            "STOCK_FNG_MOM": 0, "STOCK_FNG_BRD": 0,
-        })
+        _set_defaults(
+            data,
+            {
+                "STOCK_FNG_NUM": 0,
+                "STOCK_FNG": PLACEHOLDER,
+                "STOCK_FNG_LABEL": PLACEHOLDER,
+                "STOCK_FNG_VIX": 0,
+                "STOCK_FNG_MOM": 0,
+                "STOCK_FNG_BRD": 0,
+            },
+        )
 
     coindesk_response = None
     try:
@@ -2547,13 +2699,18 @@ def turev_cek():
             timeout=6,
             headers=HEADERS,
         )
-        buy_volume = float(taker_response.payload["data"][0][1])
-        sell_volume = float(taker_response.payload["data"][0][2])
-        data["Taker"] = f"{buy_volume/sell_volume:.3f}" if sell_volume > 0 else "1.000"
+        # OKX rubik taker-volume satırı: [ts, sellVol, buyVol] (OKX API v5 dökümantasyonu).
+        # SA-28: Alan sırası doğrulanmadığı için sıra bir sabitte tutulur; değişirse tek yerden düzeltilir.
+        row = taker_response.payload["data"][0]
+        sell_volume = float(row[OKX_TAKER_SELL_INDEX])
+        buy_volume = float(row[OKX_TAKER_BUY_INDEX])
+        # SA-07: Sıfır payda veya hata durumunda sahte "1.000" yazılmaz; eksik veri olarak bırakılır.
+        data["Taker"] = f"{buy_volume/sell_volume:.3f}" if sell_volume > 0 else PLACEHOLDER
+        data["TAKER_FIELD_ORDER"] = "ts,sell,buy (OKX v5 doc; requires validation)"
         health.success("OKX Taker Volume", taker_response.latency_ms, stale_after_seconds=300)
     except FetchError as exc:
         _record_fetch_error(health, "OKX Taker Volume", exc, stale_after_seconds=300)
-        data["Taker"] = "1.000"
+        data["Taker"] = PLACEHOLDER
     except DATA_PARSE_EXCEPTIONS as exc:
         _record_parse_error(
             health,
@@ -2562,7 +2719,7 @@ def turev_cek():
             latency_ms=taker_response.latency_ms if taker_response else None,
             stale_after_seconds=300,
         )
-        data["Taker"] = "1.000"
+        data["Taker"] = PLACEHOLDER
 
     ls_done = False
     ls_response = None
@@ -2590,6 +2747,7 @@ def turev_cek():
             data["Long_Pct"] = f"%{long_pct:.1f}"
             data["Short_Pct"] = f"%{short_pct:.1f}"
             data["LS_Signal"] = "Long ağırlıklı" if ratio > 1 else "Short ağırlıklı"
+            data["LS_SOURCE"] = "OKX top-trader ratio" if "top-trader" in url else "OKX account ratio"
             health.success("OKX Long/Short", ls_response.latency_ms, stale_after_seconds=300)
             ls_done = True
             break
@@ -2613,7 +2771,14 @@ def turev_cek():
                 timeout=6,
                 headers=HEADERS,
             )
-            ratio = float(gate_response.payload[0].get("lsr_taker", 1))
+            # SA-29: lsr_taker taker hacim oranıdır; OKX ile aynı tanım için hesap oranı (lsr_account) kullanılır.
+            raw_ratio = gate_response.payload[0].get("lsr_account")
+            if raw_ratio in (None, ""):
+                raise ValueError("Gate.io lsr_account missing")
+            ratio = float(raw_ratio)
+            if not math.isfinite(ratio) or ratio <= 0:
+                raise ValueError("Gate.io lsr_account invalid")
+            data["LS_SOURCE"] = "Gate.io account ratio"
             long_pct = ratio / (1 + ratio) * 100
             data["LS_Ratio"] = f"{ratio:.3f}"
             data["Long_Pct"] = f"%{long_pct:.1f}"

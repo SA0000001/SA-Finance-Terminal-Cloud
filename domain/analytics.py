@@ -1,19 +1,32 @@
 from __future__ import annotations
 
-import re
-from datetime import datetime
+import math
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
 from domain.parsers import parse_number
+from domain.thresholds import (
+    DAILY_CHANGE_SIGMA_PCT,
+    DEFAULT_DAILY_CHANGE_SIGMA_PCT,
+    ETF_FLOW_MAX_AGE_BUSINESS_DAYS,
+    FACTOR_WEIGHTS,
+    FUNDING_BALANCE,
+    FUNDING_CAUTION_ABOVE,
+    FUNDING_EXTREME_ABOVE,
+    FUNDING_NEGATIVE_CAUTION_BELOW,
+    FUNDING_NEUTRAL,
+    MAX_UNAVAILABLE_FACTORS,
+    MIN_FACTOR_COVERAGE,
+    REGION_RISK_OFF_AT_OR_BELOW,
+    REGION_RISK_ON_AT_OR_ABOVE,
+    UNCALIBRATED_NOTE,
+    VERDICT_GO,
+    VERDICT_HARD_NO,
+)
 
 PLACEHOLDER = "-"
+UNAVAILABLE_BAND = "UNAVAILABLE / Veri Yetersiz"
 DEFAULT_PINNED_METRICS = ["BTC_P", "BTC_C", "FNG", "FR", "VIX", "ETF_FLOW_TOTAL", "USDT_D", "TOTAL_CAP"]
-FACTOR_WEIGHTS = {
-    "liquidity": 0.35,
-    "volatility": 0.25,
-    "positioning": 0.20,
-    "participation": 0.20,
-}
 METRIC_LABELS = {
     "BTC_P": "BTC fiyat",
     "BTC_C": "BTC 24s",
@@ -32,52 +45,82 @@ METRIC_LABELS = {
     "ETH_P": "ETH fiyat",
     "SOL_P": "SOL fiyat",
     "DXY": "DXY",
-    "FED": "FED",
+    "FED": "Fed Funds (aylık ort.)",
 }
 
-# Metrik başvuru eşikleri — data table card'larda bağlam notu olarak gsterilir
+# Metrik başvuru eşikleri — data table card'larda bağlam notu olarak gösterilir.
+# SA-09: FR metni artık koddaki eşiklerle (domain/thresholds.py) aynı kaynaktan üretiliyor.
 METRIC_CONTEXT: dict[str, str] = {
-    "FR":              "Nötr: 0% · Dikkat: >+0.01% · Aşırı: >+0.03%",
-    "FNG":             "Aşırı Korku: 0–24 · Korku: 25–44 · Nötr: 45–55 · Açgözlülük: 56–74 · Aşırı: 75–100",
-    "STOCK_FNG":       "Hisse Piyasası F&G — Extreme Fear: 0–24 · Fear: 25–44 · Neutral: 45–55 · Greed: 56–74 · Extreme Greed: 75–100",
-    "VIX":             "Normal: <20 · Endişe: 20–30 · Korku: 30–40 · Panik: >40",
-    "ETF_FLOW_TOTAL":  "Güçlü Giriş: >500M · Giriş: >0 · Çıkış: <0 · Güçlü Çıkış: <-200M",
-    "USDT_D":          "Düşük (risk-on): <4% · Nötr: 4–6% · Yüksek (risk-off): >6%",
-    "STABLE_C_D":      "Stablecoin dominansı (toplam piyasanın %). Yüksek değer = savunmacı ortam / risk-off",
-    "OI":              "Yükselen OI + yükselen fiyat: sağlıklı. Yükselen OI + düşen fiyat: dikkat.",
-    "OI_NOTIONAL":     "OI Notional değeri (BTC × fiyat). Piyasa derinliğini $ cinsinden gösterir.",
-    "DXY":             "Güçlü DXY genellikle kripto için baskıcı. Zayıf DXY risk-on ortamı destekler.",
-    "US10Y":           "Hızlı yükseliş likiditeyi sıkar. >4.5% seviyeleri risk varlıkları için baskı.",
-    "M2":              "M2 YoY artışı likidite genişlemesine işaret eder; kripto için tarihsel olarak pozitif.",
-    "Dom":             "BTC Dom artışı: altcoin riskten kaçış. Düşüş: altcoin sezonuna geçiş sinyali.",
-    "ETH_Dom":         "ETH dom güçleniyorsa ETH liderliği; zayıflıyorsa BTC veya altcoin rotasyonu.",
-    "LS_Ratio":        "L/S >1: uzun pozisyon ağırlıklı. <1: short ağırlıklı. Aşırı uçlar dikkat sinyali.",
-    "TOTAL_CAP":       "Tüm kripto piyasa değeri. Yeni ATH yaklaşımı geniş katılımı gösterir.",
-    "TOTAL2_CAP":      "BTC hariç kripto piyasa değeri. Altcoin sezonu göstergesi.",
-    "TOTAL3_CAP":      "BTC ve ETH hariç. Küçük/orta cap katılımını ölçer.",
+    "FR": (
+        f"Taban (nötr): ~+{FUNDING_NEUTRAL:.3f}% · Dikkat: >+{FUNDING_CAUTION_ABOVE:.3f}% "
+        f"veya <{FUNDING_NEGATIVE_CAUTION_BELOW:.3f}% · Aşırı: >+{FUNDING_EXTREME_ABOVE:.3f}% (8s)"
+    ),
+    "FNG": "Aşırı Korku: 0–24 · Korku: 25–44 · Nötr: 45–55 · Açgözlülük: 56–74 · Aşırı: 75–100",
+    "STOCK_FNG": "Hisse Piyasası F&G — Extreme Fear: 0–24 · Fear: 25–44 · Neutral: 45–55 · Greed: 56–74 · Extreme Greed: 75–100",
+    "VIX": "Normal: <20 · Endişe: 20–30 · Korku: 30–40 · Panik: >40",
+    "ETF_FLOW_TOTAL": "Güçlü Giriş: >500M · Giriş: >0 · Çıkış: <0 · Güçlü Çıkış: <-200M",
+    "USDT_D": "Düşük (risk-on): <4% · Nötr: 4–6% · Yüksek (risk-off): >6%. Payda (TOTAL) düşerken mekanik olarak yükselir.",
+    "STABLE_C_D": "Stablecoin dominansı (toplam piyasanın %). Çöküşte payda düştüğü için mekanik olarak yükselir.",
+    "OI": "Tek borsa (OKX) seviye verisi. Yön yorumu için OI değişimi ve fiyat birlikte okunmalı.",
+    "OI_NOTIONAL": "OI Notional değeri (BTC × fiyat). Piyasa derinliğini $ cinsinden gösterir.",
+    "DXY": "Güçlü DXY genellikle kripto için baskıcı. Zayıf DXY risk-on ortamı destekler (korelasyon rejime bağlı).",
+    "US10Y": "Hızlı yükseliş likiditeyi sıkar. >4.5% seviyeleri risk varlıkları için baskı.",
+    "M2": "M2 YoY artışı likidite genişlemesine işaret eder (FRED revize veri, vintage değil).",
+    "FED": "FRED FEDFUNDS aylık ortalaması; FOMC hedef bandı değildir.",
+    "Dom": "BTC Dom artışı: altcoin riskten kaçış. Düşüş: stablecoin payı artışından da kaynaklanabilir.",
+    "ETH_Dom": "ETH dom güçleniyorsa ETH liderliği; zayıflıyorsa BTC veya altcoin rotasyonu.",
+    "LS_Ratio": "L/S >1: uzun pozisyon ağırlıklı. <1: short ağırlıklı. Aşırı uçlar dikkat sinyali.",
+    "TOTAL_CAP": "Tüm kripto piyasa değeri. Yeni ATH yaklaşımı geniş katılımı gösterir.",
+    "TOTAL2_CAP": "BTC hariç kripto piyasa değeri (stablecoinleri içerir).",
+    "TOTAL3_CAP": "BTC ve ETH hariç (stablecoinleri içerir). Küçük/orta cap katılımını ölçer.",
 }
+
+ALT_BREADTH_SYMBOLS = ("ETH", "SOL", "BNB", "XRP", "ADA", "AVAX", "DOT", "LINK")
 
 
 def clamp_score(value: float) -> int:
     return max(0, min(100, int(round(value))))
 
 
+def _finite(value) -> float | None:
+    """SA-16: None / NaN / inf → None."""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _num(data: dict, key: str) -> float | None:
+    return _finite(parse_number(data.get(key)))
+
+
 def _display(value) -> str:
-    return str(value) if value not in (None, "", PLACEHOLDER) else PLACEHOLDER
+    if value in (None, "", PLACEHOLDER, "—"):
+        return PLACEHOLDER
+    if isinstance(value, float) and not math.isfinite(value):
+        return PLACEHOLDER
+    return str(value)
 
 
 def _is_placeholder(value) -> bool:
-    return value in (None, "", PLACEHOLDER)
+    return value in (None, "", PLACEHOLDER, "—")
+
+
+def _or_neutral(score: int | None) -> int:
+    return 50 if score is None else score
 
 
 def _numeric_market_cap(data: dict, display_key: str, numeric_key: str) -> float | None:
     """Market cap değerini sayısal biçimde döndürür. T/B/M suffix'ini doğru ölçeklendirir."""
     warnings_list = data.setdefault("_score_warnings", [])
-    numeric = data.get(numeric_key)
-    if isinstance(numeric, (int, float)) and numeric > 0:
-        return float(numeric)
+    numeric = _finite(data.get(numeric_key))
+    if numeric is not None and numeric > 0:
+        return numeric
     raw = data.get(display_key)
-    parsed = parse_number(raw)
+    parsed = _finite(parse_number(raw))
     if parsed is None:
         return None
     text = str(raw).upper()
@@ -89,6 +132,23 @@ def _numeric_market_cap(data: dict, display_key: str, numeric_key: str) -> float
         return parsed * 1_000_000
     warnings_list.append(f"{display_key} has no explicit T/B/M unit; ratio confidence is low.")
     return parsed
+
+
+def _percent_level(data: dict, key: str) -> float | None:
+    """SA-35: Yüzde seviyesi alanları ("%5.50", "5.5", "0.055") için birim güvenli okuma.
+
+    '%' işareti olmadan 0 < x < 1 gelen değer ondalık kesir olarak yorumlanır (×100) ve uyarı yazılır.
+    """
+    raw = data.get(key)
+    value = _finite(parse_number(raw))
+    if value is None:
+        return None
+    if isinstance(raw, str) and "%" not in raw and 0 < abs(value) < 1:
+        data.setdefault("_score_warnings", []).append(
+            f"{key} value {raw!r} looks like a decimal fraction; interpreted as {value * 100:.2f}%."
+        )
+        return value * 100
+    return value
 
 
 def _bounded_ratio_pct(
@@ -105,18 +165,25 @@ def _bounded_ratio_pct(
     return ratio
 
 
-def _linear_score(value: float | None, low: float, high: float, *, inverse: bool = False) -> int:
+# ── Temel skor fonksiyonları ──────────────────────────────────────────────────
+# SA-01 / SA-16: Eksik veya sonlu olmayan girdi artık 50 ("nötr") değil None döner;
+# None metrikler ağırlıklı ortalamaya katılmaz ve faktör kapsamını düşürür.
+
+
+def _linear_score(value: float | None, low: float, high: float, *, inverse: bool = False) -> int | None:
+    value = _finite(value)
     if value is None or high == low:
-        return 50
+        return None
     ratio = (value - low) / (high - low)
     ratio = max(0.0, min(1.0, ratio))
     score = (1 - ratio) * 100 if inverse else ratio * 100
     return clamp_score(score)
 
 
-def _balance_score(value: float | None, center: float, caution: float, danger: float) -> int:
+def _balance_score(value: float | None, center: float, caution: float, danger: float) -> int | None:
+    value = _finite(value)
     if value is None:
-        return 50
+        return None
     distance = abs(value - center)
     if distance <= caution:
         return clamp_score(100 - (distance / caution) * 12) if caution else 100
@@ -127,9 +194,14 @@ def _balance_score(value: float | None, center: float, caution: float, danger: f
     return clamp_score(88 - severity * 83)
 
 
-def _trend_score(change: float | None, *, favorable_up: bool, scale: float) -> int:
+def _funding_score(funding: float | None) -> int | None:
+    return _balance_score(funding, FUNDING_BALANCE["center"], FUNDING_BALANCE["caution"], FUNDING_BALANCE["danger"])
+
+
+def _trend_score(change: float | None, *, favorable_up: bool, scale: float) -> int | None:
+    change = _finite(change)
     if change is None or scale <= 0:
-        return 50
+        return None
     normalized = max(-1.0, min(1.0, change / scale))
     if not favorable_up:
         normalized *= -1
@@ -140,10 +212,55 @@ def _delta_from_trend(trend_score: int) -> int:
     return int(round((trend_score - 50) / 4))
 
 
+def _metric(label: str, display, score: int | None, weight: float, *, coverage_fraction: float = 1.0) -> dict:
+    """Metrik kaydı. score=None → available=False; gösterim için score 50 tutulur ama skora girmez.
+
+    coverage_fraction: birden fazla gözlemden oluşan metriklerde (sektör sayımı, altcoin genişliği)
+    gözlenen alt bileşen oranı; kapsam hesabına kısmi katkı olarak girer.
+    """
+    available = score is not None
+    return {
+        "label": label,
+        "display": _display(display) if available else PLACEHOLDER,
+        "score": score if available else 50,
+        "weight": weight,
+        "available": available,
+        "coverage_fraction": max(0.0, min(1.0, coverage_fraction)) if available else 0.0,
+    }
+
+
+def _available(metric: dict) -> bool:
+    if "available" in metric:
+        return bool(metric["available"])
+    return metric.get("display") not in {PLACEHOLDER, "", None}
+
+
+def _metric_coverage(metrics: list[dict]) -> float:
+    total = sum(item["weight"] for item in metrics)
+    if total <= 0:
+        return 0.0
+    return sum(item["weight"] * item.get("coverage_fraction", 1.0) for item in metrics if _available(item)) / total
+
+
 def _weighted_metric_score(metrics: list[dict]) -> int:
-    total_weight = sum(item["weight"] for item in metrics) or 1
-    weighted = sum(item["score"] * item["weight"] for item in metrics) / total_weight
+    """Yalnızca mevcut metriklerle yeniden normalize edilmiş ağırlıklı ortalama.
+
+    Hiç metrik yoksa 50 döner; çağıran taraf kapsamı `_metric_coverage` ile kontrol etmelidir.
+    """
+    available = [item for item in metrics if _available(item)]
+    total_weight = sum(item["weight"] for item in available)
+    if total_weight <= 0:
+        return 50
+    weighted = sum(item["score"] * item["weight"] for item in available) / total_weight
     return clamp_score(weighted)
+
+
+def _weighted_mean(pairs: list[tuple[int | None, float]]) -> int | None:
+    valid = [(score, weight) for score, weight in pairs if score is not None]
+    total = sum(weight for _, weight in valid)
+    if total <= 0:
+        return None
+    return clamp_score(sum(score * weight for score, weight in valid) / total)
 
 
 def _format_driver(metric: dict) -> str:
@@ -152,11 +269,16 @@ def _format_driver(metric: dict) -> str:
 
 
 def _top_drivers(metrics: list[dict], count: int = 3) -> list[str]:
-    ordered = sorted(metrics, key=lambda item: abs(item["score"] - 50), reverse=True)
+    available = [item for item in metrics if _available(item)]
+    if not available:
+        return ["Veri yok"]
+    ordered = sorted(available, key=lambda item: abs(item["score"] - 50), reverse=True)
     return [_format_driver(metric) for metric in ordered[:count]]
 
 
-def _factor_state(score: int) -> str:
+def _factor_state(score: int, available: bool = True) -> str:
+    if not available:
+        return "Veri yetersiz"
     if score >= 75:
         return "Güçlü destek"
     if score >= 60:
@@ -176,13 +298,16 @@ def _factor_trend_text(delta_7d: int) -> str:
     return "Dengeleniyor"
 
 
-def _count_positive(*values: float | None) -> int:
-    return sum(1 for value in values if value is not None and value > 0)
+def _count_positive(*values: float | None) -> tuple[int, int]:
+    """SA-13: (pozitif sayısı, geçerli gözlem sayısı). Eksik değer 0 sayılmaz."""
+    valid = [_finite(value) for value in values]
+    valid = [value for value in valid if value is not None]
+    return sum(1 for value in valid if value > 0), len(valid)
 
 
 def _display_spread(label_a: str, value_a, label_b: str, value_b) -> str:
-    first = parse_number(value_a)
-    second = parse_number(value_b)
+    first = _finite(parse_number(value_a))
+    second = _finite(parse_number(value_b))
     if first is None or second is None:
         return PLACEHOLDER
     spread = first - second
@@ -191,10 +316,10 @@ def _display_spread(label_a: str, value_a, label_b: str, value_b) -> str:
 
 
 def _confidence_score(metrics: list[dict]) -> int:
+    """Ağırlıklı veri kapsamı (0-100). Kapsam, metrik sayısına değil ağırlığına göre ölçülür."""
     if not metrics:
         return 0
-    available = sum(1 for metric in metrics if metric.get("display") not in {PLACEHOLDER, "", None})
-    return clamp_score((available / len(metrics)) * 100)
+    return clamp_score(_metric_coverage(metrics) * 100)
 
 
 def _confidence_label(score: int) -> str:
@@ -210,13 +335,64 @@ def _confidence_label(score: int) -> str:
 def _regime_confidence_score(
     factors: dict[str, dict], overall: int, fragility: dict, invalidate_conditions: list[str]
 ) -> int:
-    data_confidence = sum(factor["confidence"] * factor["weight"] for factor in factors.values())
-    dominant_factor = max(factors.values(), key=lambda factor: factor["contribution"])
-    weakest_factor = min(factors.values(), key=lambda factor: factor["score"])
+    """Rejim güveni = sinyal netliği (sezgisel) × veri kapsamı.
+
+    SA-02: Eksik veri güveni artıramaz. Bunun için:
+      * kapsam çarpanı (ağırlıklı veri kapsamı) uygulanır,
+      * kullanılamayan faktör/alt faktörler için kötümser varsayım yapılır
+        (ör. breadth eksikse hizalama boşluğu "ayrışmış" kabul edilir).
+    """
+    data_confidence = sum(factor["confidence"] * factor["weight"] for factor in factors.values()) / sum(
+        factor["weight"] for factor in factors.values()
+    )
+    available_factors = [factor for factor in factors.values() if factor.get("available", True)]
+    if not available_factors:
+        return 0
+    dominant_factor = max(available_factors, key=lambda factor: factor["contribution"])
+    weakest_factor = min(available_factors, key=lambda factor: factor["score"])
     participation = factors["participation"]
-    macro_breadth = participation["subfactors"]["macro"]["score"]
-    crypto_breadth = participation["subfactors"]["crypto"]["score"]
-    alignment_gap = abs(macro_breadth - crypto_breadth)
+    macro_sub = participation["subfactors"]["macro"]
+    crypto_sub = participation["subfactors"]["crypto"]
+    breadth_known = macro_sub.get("available", True) and crypto_sub.get("available", True)
+    macro_breadth = macro_sub["score"]
+    crypto_breadth = crypto_sub["score"]
+    # Kötümser varsayım: hizalama bilinmiyorsa en az 35 puanlık ayrışma varsay; kısmen biliniyorsa
+    # gözlenmeyen kapsam oranı kadar belirsizlik bandı (en kötü yön) eklenir.
+    observed_gap = abs(macro_breadth - crypto_breadth)
+
+    def _sub_coverage(sub: dict) -> float:
+        return max(0.0, min(1.0, sub.get("coverage", 1.0 if sub.get("available", True) else 0.0)))
+
+    uncertainty = (1 - _sub_coverage(macro_sub)) + (1 - _sub_coverage(crypto_sub))
+    alignment_gap = observed_gap + 80 * uncertainty
+    if not breadth_known:
+        alignment_gap = max(35, alignment_gap)
+
+    def _pessimistic(factor: dict) -> float:
+        # Kötümser sınır: gözlenmeyen kapsam payı (1-c) skoru en fazla 100·(1-c) puan aşağı
+        # çekebilirdi; güven hesabında bu en kötü durum kullanılır → eksik veri güveni yükseltemez.
+        score = factor["score"]
+        if not factor.get("available", True):
+            return min(score, 30)
+        coverage = max(0.0, min(1.0, factor.get("coverage", 1.0)))
+        return max(0.0, score - 100.0 * (1 - coverage))
+
+    def _score_or_pessimistic(key: str) -> float:
+        return _pessimistic(factors[key])
+
+    # Güven hesabında yeniden normalize edilmiş "overall" yerine kötümser ağırlıklı ortalama kullanılır;
+    # aksi halde zayıf bir faktörün düşmesi netliği (|overall-50|) yapay olarak artırırdı.
+    total_weight = sum(f["weight"] for f in factors.values()) or 1.0
+    overall = sum(_pessimistic(f) * f["weight"] for f in factors.values()) / total_weight
+    data_coverage = (
+        sum(max(0.0, min(1.0, f.get("coverage", 1.0))) * f["weight"] for f in factors.values()) / total_weight
+    )
+    # Eksik girdiler kırılganlık bayraklarını tetikleyemez; gözlenmeyen pay kadar kötümser ek yapılır.
+    fragility = {**fragility, "score": fragility["score"] + 50.0 * (1 - data_coverage)}
+
+    vol_score = _score_or_pessimistic("volatility")
+    pos_score = _score_or_pessimistic("positioning")
+    liq_score = _score_or_pessimistic("liquidity")
 
     regime_clarity = clamp_score(
         (abs(overall - 50) * 1.25) + ((dominant_factor["score"] - weakest_factor["score"]) * 0.28)
@@ -225,7 +401,7 @@ def _regime_confidence_score(
         ((dominant_factor["score"] - 50) * 1.35) + ((dominant_factor["contribution"] / dominant_factor["weight"]) - 45)
     )
     alignment_score = clamp_score(100 - (alignment_gap * 3.4))
-    stability_mix = clamp_score((factors["volatility"]["score"] * 0.58) + (factors["positioning"]["score"] * 0.42))
+    stability_mix = clamp_score((vol_score * 0.58) + (pos_score * 0.42))
 
     raw_score = (
         (data_confidence * 0.24)
@@ -233,26 +409,26 @@ def _regime_confidence_score(
         + (driver_strength * 0.12)
         + (alignment_score * 0.14)
         + (stability_mix * 0.20)
-        + (factors["liquidity"]["score"] * 0.12)
+        + (liq_score * 0.12)
     )
 
-    # --- Penalty sistemi (yumuşatılmış v2) ---
-    weakest_penalty   = max(0.0, (52 - weakest_factor["score"]) * 0.42)
+    weakest_score = min(_pessimistic(f) for f in factors.values())
+    weakest_penalty = max(0.0, (52 - weakest_score) * 0.42)
     fragility_penalty = max(0.0, (fragility["score"] - 28) * 0.44)
-    crowding_penalty  = max(0.0, (55 - factors["positioning"]["score"]) * 0.32)
-    volatility_penalty= max(0.0, (60 - factors["volatility"]["score"]) * 0.20)
+    crowding_penalty = max(0.0, (55 - pos_score) * 0.32)
+    volatility_penalty = max(0.0, (60 - vol_score) * 0.20)
     alignment_penalty = max(0.0, (alignment_gap - 16) * 0.32)
-    invalidate_penalty= max(0.0, len(invalidate_conditions) - 1) * 3.0
+    invalidate_penalty = max(0.0, len(invalidate_conditions) - 1) * 3.0
     invalidate_proximity_penalty = 0.0
-    if factors["liquidity"]["score"] < 48:
+    if liq_score < 48:
         invalidate_proximity_penalty += 2.0
-    if factors["volatility"]["score"] < 50:
+    if vol_score < 50:
         invalidate_proximity_penalty += 2.0
-    if factors["positioning"]["score"] < 48:
+    if pos_score < 48:
         invalidate_proximity_penalty += 2.5
-    if macro_breadth < 45:
+    if macro_breadth < 45 or not macro_sub.get("available", True):
         invalidate_proximity_penalty += 1.5
-    if crypto_breadth < 45:
+    if crypto_breadth < 45 or not crypto_sub.get("available", True):
         invalidate_proximity_penalty += 1.5
     if alignment_gap >= 22:
         invalidate_proximity_penalty += 2.0
@@ -268,25 +444,24 @@ def _regime_confidence_score(
         - invalidate_proximity_penalty
     )
 
-    # --- Cap sistemi (gevşetilmiş v2) ---
     cap = 84
     if overall < 72:
         cap = 82
     if overall < 62:
         cap = 78
-    if weakest_factor["score"] < 52 or fragility["score"] >= 42:
+    if weakest_score < 52 or fragility["score"] >= 42:
         cap = min(cap, 72)
-    if factors["positioning"]["score"] < 52 or alignment_gap >= 22:
+    if pos_score < 52 or alignment_gap >= 22:
         cap = min(cap, 68)
-    if fragility["score"] >= 60 or factors["positioning"]["score"] < 44 or weakest_factor["score"] < 44:
+    if fragility["score"] >= 60 or pos_score < 44 or weakest_score < 44:
         cap = min(cap, 58)
-    if fragility["score"] >= 75 or factors["positioning"]["score"] < 36 or weakest_factor["score"] < 36:
+    if fragility["score"] >= 75 or pos_score < 36 or weakest_score < 36:
         cap = min(cap, 48)
 
-    # Floor: kritik veri mevcutsa minimum 12, veri çok zayıfsa floor kaldırılır
-    # data_confidence < 30 → veri kalitesi yetersiz, floor uygulanmaz
-    floor = 12 if data_confidence >= 30 else 0
-    return max(floor, clamp_score(min(calibrated, cap)))
+    signal_confidence = max(0.0, min(calibrated, cap))
+    # Kapsam çarpanı: %100 kapsamda etkisiz, kapsam düştükçe güven orantılı düşer.
+    coverage_factor = max(0.0, min(1.0, data_confidence / 100.0))
+    return clamp_score(signal_confidence * coverage_factor)
 
 
 def _regime_confidence_label(score: int, fragility_score: int) -> str:
@@ -299,434 +474,494 @@ def _regime_confidence_label(score: int, fragility_score: int) -> str:
     return "High confidence"
 
 
+def _finalize_factor(factor: dict, metrics: list[dict]) -> dict:
+    coverage = _metric_coverage(metrics)
+    factor["coverage"] = round(coverage, 3)
+    factor["available"] = coverage >= MIN_FACTOR_COVERAGE
+    factor["confidence"] = clamp_score(coverage * 100)
+    factor["confidence_label"] = _confidence_label(factor["confidence"])
+    factor["state"] = _factor_state(factor["score"], factor["available"])
+    if not factor["available"]:
+        factor["summary"] = (
+            f"Veri yetersiz (kapsam %{coverage * 100:.0f} < %{MIN_FACTOR_COVERAGE * 100:.0f}); "
+            "bu faktör overall hesabına alınmadı."
+        )
+    return factor
+
+
+def _etf_flow_value(data: dict) -> float | None:
+    """ETF akışını okur; SA-08: gözlem tarihi çok eskiyse skordan çıkarır."""
+    etf_flow = _num(data, "ETF_FLOW_TOTAL")
+    if etf_flow is None:
+        return None
+    age = _etf_flow_age_business_days(data)
+    if age is not None:
+        data["ETF_FLOW_AGE_DAYS"] = age
+        if age > ETF_FLOW_MAX_AGE_BUSINESS_DAYS:
+            warnings_list = data.setdefault("_score_warnings", [])
+            message = (
+                f"ETF flow observation is {age} business days old (> {ETF_FLOW_MAX_AGE_BUSINESS_DAYS}); "
+                "excluded from scoring."
+            )
+            if message not in warnings_list:
+                warnings_list.append(message)
+            return None
+    return etf_flow
+
+
+def _etf_flow_age_business_days(data: dict) -> int | None:
+    raw_date = data.get("ETF_FLOW_DATE")
+    if _is_placeholder(raw_date):
+        return None
+    try:
+        observed = datetime.strptime(str(raw_date).strip(), "%d %b %Y").date()
+    except ValueError:
+        return None
+    as_of_raw = data.get("_as_of")
+    as_of = None
+    if isinstance(as_of_raw, datetime):
+        as_of = as_of_raw.date()
+    elif isinstance(as_of_raw, str):
+        try:
+            as_of = datetime.fromisoformat(as_of_raw).date()
+        except ValueError:
+            as_of = None
+    as_of = as_of or datetime.now(timezone.utc).date()
+    if observed >= as_of:
+        return 0
+    days = 0
+    cursor = observed
+    while cursor < as_of:
+        cursor += timedelta(days=1)
+        if cursor.weekday() < 5:
+            days += 1
+    # Akış T günü kapanıştan sonra yayımlanır; T+1 normaldir.
+    return max(0, days - 1)
+
+
 def _build_liquidity_factor(data: dict) -> dict:
-    dxy = parse_number(data.get("DXY"))
-    dxy_change = parse_number(data.get("DXY_C"))
-    us10y = parse_number(data.get("US10Y"))
-    us10y_change = parse_number(data.get("US10Y_C"))
-    etf_flow = parse_number(data.get("ETF_FLOW_TOTAL"))
-    stable_cd = parse_number(data.get("STABLE_C_D"))
-    usdt_d = parse_number(data.get("USDT_D"))
+    dxy = _num(data, "DXY")
+    dxy_change = _num(data, "DXY_C")
+    us10y = _num(data, "US10Y")
+    us10y_change = _num(data, "US10Y_C")
+    etf_flow = _etf_flow_value(data)
+    stable_cd = _percent_level(data, "STABLE_C_D")
+    usdt_d = _percent_level(data, "USDT_D")
 
     metrics = [
-        {
-            "label": "ETF akislari",
-            "display": _display(data.get("ETF_FLOW_TOTAL")),
-            "score": _linear_score(etf_flow, -250, 250),
-            "weight": 0.30,
-        },
-        {
-            "label": "DXY seviyesi",
-            "display": _display(data.get("DXY")),
-            "score": _linear_score(dxy, 96, 106, inverse=True),
-            "weight": 0.16,
-        },
-        {
-            "label": "DXY trendi",
-            "display": _display(data.get("DXY_C")),
-            "score": _trend_score(dxy_change, favorable_up=False, scale=1.2),
-            "weight": 0.10,
-        },
-        {
-            "label": "US10Y",
-            "display": _display(data.get("US10Y")),
-            "score": _linear_score(us10y, 3.4, 5.2, inverse=True),
-            "weight": 0.14,
-        },
-        {
-            "label": "Yield trendi",
-            "display": _display(data.get("US10Y_C")),
-            "score": _trend_score(us10y_change, favorable_up=False, scale=2.0),
-            "weight": 0.08,
-        },
-        {
-            "label": "Stable.C.D",
-            "display": _display(data.get("STABLE_C_D")),
-            "score": _linear_score(stable_cd, 6.0, 15.0, inverse=True),
-            "weight": 0.10,
-        },
-        {
-            "label": "USDT.D",
-            "display": _display(data.get("USDT_D")),
-            "score": _linear_score(usdt_d, 4.5, 9.0, inverse=True),
-            "weight": 0.12,
-        },
+        _metric("ETF akislari", data.get("ETF_FLOW_TOTAL"), _linear_score(etf_flow, -250, 250), 0.30),
+        _metric("DXY seviyesi", data.get("DXY"), _linear_score(dxy, 96, 106, inverse=True), 0.16),
+        _metric("DXY trendi", data.get("DXY_C"), _trend_score(dxy_change, favorable_up=False, scale=1.2), 0.10),
+        _metric("US10Y", data.get("US10Y"), _linear_score(us10y, 3.4, 5.2, inverse=True), 0.14),
+        _metric("Yield trendi", data.get("US10Y_C"), _trend_score(us10y_change, favorable_up=False, scale=2.0), 0.08),
+        _metric("Stable.C.D", data.get("STABLE_C_D"), _linear_score(stable_cd, 6.0, 15.0, inverse=True), 0.10),
+        _metric("USDT.D", data.get("USDT_D"), _linear_score(usdt_d, 4.5, 9.0, inverse=True), 0.12),
     ]
     score = _weighted_metric_score(metrics)
-    trend_mix = clamp_score(
-        (_trend_score(dxy_change, favorable_up=False, scale=1.2) * 0.4)
-        + (_trend_score(us10y_change, favorable_up=False, scale=2.0) * 0.3)
-        + (_trend_score(etf_flow, favorable_up=True, scale=120) * 0.3)
+    trend_mix = _weighted_mean(
+        [
+            (_trend_score(dxy_change, favorable_up=False, scale=1.2), 0.4),
+            (_trend_score(us10y_change, favorable_up=False, scale=2.0), 0.3),
+            (_trend_score(etf_flow, favorable_up=True, scale=120), 0.3),
+        ]
     )
-    delta_7d = _delta_from_trend(trend_mix)
+    delta_7d = _delta_from_trend(_or_neutral(trend_mix))
     summary = "ETF akimlari ve dolar/yield baskisi likidite rejimini belirliyor."
-    return {
+    factor = {
         "key": "liquidity",
         "label": "Liquidity",
         "score": score,
         "weight": FACTOR_WEIGHTS["liquidity"],
         "delta_7d": delta_7d,
         "trend": "up" if delta_7d > 1 else "down" if delta_7d < -1 else "flat",
-        "state": _factor_state(score),
         "summary": summary,
         "drivers": _top_drivers(metrics),
         "metrics": metrics,
     }
+    return _finalize_factor(factor, metrics)
 
 
 def _build_volatility_factor(data: dict) -> dict:
-    vix = parse_number(data.get("VIX"))
-    vix_change = parse_number(data.get("VIX_C"))
-    btc_change = parse_number(data.get("BTC_C"))
-    btc_7d = parse_number(data.get("BTC_7D"))
-    accel = abs((btc_change or 0.0) - ((btc_7d or 0.0) / 7))
+    vix = _num(data, "VIX")
+    vix_change = _num(data, "VIX_C")
+    btc_change = _num(data, "BTC_C")
+    btc_7d = _num(data, "BTC_7D")
+    # SA-14: İki girdiden biri eksikse hızlanma hesaplanmaz (önceden 0 → skor 100 oluyordu).
+    accel = abs(btc_change - (btc_7d / 7)) if btc_change is not None and btc_7d is not None else None
 
     metrics = [
-        {
-            "label": "VIX seviyesi",
-            "display": _display(data.get("VIX")),
-            "score": _linear_score(vix, 12, 40, inverse=True),
-            "weight": 0.42,
-        },
-        {
-            "label": "VIX trendi",
-            "display": _display(data.get("VIX_C")),
-            "score": _trend_score(vix_change, favorable_up=False, scale=6.0),
-            "weight": 0.12,
-        },
-        {
-            "label": "BTC 24s oynaklik",
-            "display": _display(data.get("BTC_C")),
-            "score": _linear_score(abs(btc_change) if btc_change is not None else None, 0.5, 8.0, inverse=True),
-            "weight": 0.24,
-        },
-        {
-            "label": "BTC 7g hareketi",
-            "display": _display(data.get("BTC_7D")),
-            "score": _linear_score(abs(btc_7d) if btc_7d is not None else None, 2.0, 18.0, inverse=True),
-            "weight": 0.14,
-        },
-        {
-            "label": "Vol hizlanmasi",
-            "display": f"{accel:.2f}%" if accel else PLACEHOLDER,
-            "score": _linear_score(accel, 0.4, 5.0, inverse=True),
-            "weight": 0.08,
-        },
+        _metric("VIX seviyesi", data.get("VIX"), _linear_score(vix, 12, 40, inverse=True), 0.42),
+        _metric("VIX trendi", data.get("VIX_C"), _trend_score(vix_change, favorable_up=False, scale=6.0), 0.12),
+        _metric(
+            "BTC 24s oynaklik",
+            data.get("BTC_C"),
+            _linear_score(abs(btc_change) if btc_change is not None else None, 0.5, 8.0, inverse=True),
+            0.24,
+        ),
+        _metric(
+            "BTC 7g hareketi",
+            data.get("BTC_7D"),
+            _linear_score(abs(btc_7d) if btc_7d is not None else None, 2.0, 18.0, inverse=True),
+            0.14,
+        ),
+        _metric(
+            "Vol hizlanmasi",
+            f"{accel:.2f}%" if accel is not None else None,
+            _linear_score(accel, 0.4, 5.0, inverse=True),
+            0.08,
+        ),
     ]
     score = _weighted_metric_score(metrics)
-    trend_mix = clamp_score(
-        (_trend_score(vix_change, favorable_up=False, scale=6.0) * 0.5)
-        + (_trend_score(-(abs(btc_change) if btc_change is not None else 0.0), favorable_up=True, scale=4.0) * 0.5)
+    trend_mix = _weighted_mean(
+        [
+            (_trend_score(vix_change, favorable_up=False, scale=6.0), 0.5),
+            (_trend_score(-abs(btc_change), favorable_up=True, scale=4.0) if btc_change is not None else None, 0.5),
+        ]
     )
-    delta_7d = _delta_from_trend(trend_mix)
-    return {
+    delta_7d = _delta_from_trend(_or_neutral(trend_mix))
+    factor = {
         "key": "volatility",
         "label": "Volatility",
         "score": score,
         "weight": FACTOR_WEIGHTS["volatility"],
         "delta_7d": delta_7d,
         "trend": "up" if delta_7d > 1 else "down" if delta_7d < -1 else "flat",
-        "state": _factor_state(score),
         "summary": "Kontrollu vol pozitif; sikisan veya sok tipi vol ise rejimi kirilganlastiriyor.",
         "drivers": _top_drivers(metrics),
         "metrics": metrics,
     }
+    return _finalize_factor(factor, metrics)
 
 
 def _build_positioning_factor(data: dict) -> dict:
-    funding = parse_number(data.get("FR"))
-    ls_ratio = parse_number(data.get("LS_Ratio"))
-    taker = parse_number(data.get("Taker"))
-    open_interest = parse_number(data.get("OI"))
-    btc_change = parse_number(data.get("BTC_C"))
-    etf_flow = parse_number(data.get("ETF_FLOW_TOTAL"))
+    funding = _num(data, "FR")
+    ls_ratio = _num(data, "LS_Ratio")
+    taker = _num(data, "Taker")
+    open_interest = _num(data, "OI")
+    btc_change = _num(data, "BTC_C")
+    etf_flow = _etf_flow_value(data)
 
-    divergence_score = 62  # default: nötr-pozitif
-    if etf_flow is None:
-        divergence_score = 50  # veri yok, nötr
-    elif (btc_change or 0) > 0 and etf_flow > 0:
-        divergence_score = 80  # BTC yukarı + ETF girişi: güçlü bullish uyum
-    elif (btc_change or 0) > 0 and etf_flow < 0:
-        divergence_score = 28  # BTC yukarı + ETF çıkışı: divergence (dikkat)
-    elif (btc_change or 0) < 0 and etf_flow > 0:
-        divergence_score = 62  # BTC aşağı + ETF girişi: dip alımı olabilir
-    elif (btc_change or 0) < 0 and etf_flow < 0:
-        divergence_score = 22  # BTC aşağı + ETF çıkışı: bearish uyum
+    # SA-15 benzeri: BTC veya ETF verisi yoksa uyum metriği hesaplanmaz.
+    divergence_score: int | None = None
+    if etf_flow is not None and btc_change is not None:
+        if btc_change > 0 and etf_flow > 0:
+            divergence_score = 80  # BTC yukarı + ETF girişi: güçlü uyum
+        elif btc_change > 0 and etf_flow < 0:
+            divergence_score = 28  # BTC yukarı + ETF çıkışı: divergence (dikkat)
+        elif btc_change < 0 and etf_flow > 0:
+            divergence_score = 62  # BTC aşağı + ETF girişi: dip alımı olabilir
+        elif btc_change < 0 and etf_flow < 0:
+            divergence_score = 22  # BTC aşağı + ETF çıkışı: bearish uyum
+        else:
+            divergence_score = 50
 
     metrics = [
-        {
-            "label": "Funding dengesi",
-            "display": _display(data.get("FR")),
-            "score": _balance_score(funding, 0.0, 0.006, 0.03),
-            "weight": 0.30,
-        },
-        {
-            "label": "L/S dengesi",
-            "display": _display(data.get("LS_Ratio")),
-            "score": _balance_score(ls_ratio, 1.0, 0.10, 0.55),
-            "weight": 0.24,
-        },
-        {
-            "label": "Taker akis",
-            "display": _display(data.get("Taker")),
-            "score": _balance_score(taker, 1.0, 0.05, 0.30),
-            "weight": 0.20,
-        },
-        {
-            "label": "Open interest",
-            "display": _display(data.get("OI")),
-            "score": _linear_score(open_interest, 20_000, 80_000, inverse=True),
-            "weight": 0.16,
-        },
-        {
-            "label": "Fiyat-akis uyumu",
-            "display": f"BTC { _display(data.get('BTC_C')) } | ETF { _display(data.get('ETF_FLOW_TOTAL')) }",
-            "score": divergence_score,
-            "weight": 0.10,
-        },
+        _metric("Funding dengesi", data.get("FR"), _funding_score(funding), 0.30),
+        _metric("L/S dengesi", data.get("LS_Ratio"), _balance_score(ls_ratio, 1.0, 0.10, 0.55), 0.24),
+        _metric("Taker akis", data.get("Taker"), _balance_score(taker, 1.0, 0.05, 0.30), 0.20),
+        # SA-30: Tek borsa OI seviyesi; yön bilgisi (OI değişimi × fiyat) olmadığı için sınırlı bir proxy.
+        _metric("Open interest", data.get("OI"), _linear_score(open_interest, 20_000, 80_000, inverse=True), 0.16),
+        _metric(
+            "Fiyat-akis uyumu",
+            f"BTC {_display(data.get('BTC_C'))} | ETF {_display(data.get('ETF_FLOW_TOTAL'))}",
+            divergence_score,
+            0.10,
+        ),
     ]
     score = _weighted_metric_score(metrics)
-    crowding_pressure = clamp_score(
-        100
-        - (
-            (_balance_score(funding, 0.0, 0.006, 0.03) * 0.4)
-            + (_balance_score(ls_ratio, 1.0, 0.10, 0.55) * 0.35)
-            + (_balance_score(taker, 1.0, 0.05, 0.30) * 0.25)
-        )
+    crowding_balance = _weighted_mean(
+        [
+            (_funding_score(funding), 0.4),
+            (_balance_score(ls_ratio, 1.0, 0.10, 0.55), 0.35),
+            (_balance_score(taker, 1.0, 0.05, 0.30), 0.25),
+        ]
     )
-    delta_7d = -int(round((crowding_pressure - 40) / 8))
-    return {
+    crowding_pressure = 100 - _or_neutral(crowding_balance)
+    delta_7d = -int(round((crowding_pressure - 40) / 8)) if crowding_balance is not None else 0
+    factor = {
         "key": "positioning",
         "label": "Positioning",
         "score": score,
         "weight": FACTOR_WEIGHTS["positioning"],
         "delta_7d": delta_7d,
         "trend": "up" if delta_7d > 1 else "down" if delta_7d < -1 else "flat",
-        "state": _factor_state(score),
         "summary": "Kalabalik trade ve squeeze riski burada olculuyor; bullish olmak otomatik yuksek puan vermiyor.",
         "drivers": _top_drivers(metrics),
         "metrics": metrics,
     }
+    return _finalize_factor(factor, metrics)
+
+
+def _share_score(pos: int, total: int, *, min_obs: int = 3) -> int | None:
+    """Pozitif payını 0-100 skora çevirir; yeterli gözlem yoksa None."""
+    if total < min_obs:
+        return None
+    return _linear_score(pos / total, 0.2, 1.0)
 
 
 def _build_macro_breadth_factor(data: dict) -> dict:
-    spy_change = parse_number(data.get("SPY_C"))
-    rsp_change = parse_number(data.get("RSP_C"))
-    iwm_change = parse_number(data.get("IWM_C"))
-    qqq_change = parse_number(data.get("QQQ_C"))
-    sector_changes = [parse_number(data.get(key)) for key in ("XLK_C", "XLF_C", "XLI_C", "XLE_C", "XLY_C")]
-    cross_asset_changes = [
-        parse_number(data.get("SP500_C")),
-        parse_number(data.get("NASDAQ_C")),
-        parse_number(data.get("DAX_C")),
-        parse_number(data.get("FTSE_C")),
-        parse_number(data.get("NIKKEI_C")),
-    ]
+    spy_change = _num(data, "SPY_C")
+    rsp_change = _num(data, "RSP_C")
+    iwm_change = _num(data, "IWM_C")
+    qqq_change = _num(data, "QQQ_C")
+    sector_changes = [_num(data, key) for key in ("XLK_C", "XLF_C", "XLI_C", "XLE_C", "XLY_C")]
+    cross_asset_changes = [_num(data, key) for key in ("SP500_C", "NASDAQ_C", "DAX_C", "FTSE_C", "NIKKEI_C")]
 
     equal_weight_spread = (rsp_change - spy_change) if rsp_change is not None and spy_change is not None else None
     small_cap_spread = (iwm_change - spy_change) if iwm_change is not None and spy_change is not None else None
-    sector_positive = _count_positive(*sector_changes)
-    index_positive = _count_positive(*cross_asset_changes)
+    sector_positive, sector_total = _count_positive(*sector_changes)
+    index_positive, index_total = _count_positive(*cross_asset_changes)
     mega_cap_gap = (qqq_change - rsp_change) if qqq_change is not None and rsp_change is not None else None
 
+    sector_score = _share_score(sector_positive, sector_total)
+    index_score = _share_score(index_positive, index_total)
+
     metrics = [
-        {
-            "label": "Equal-weight participation",
-            "display": _display_spread("RSP", data.get("RSP_C"), "SPY", data.get("SPY_C")),
-            "score": _linear_score(equal_weight_spread, -2.5, 2.5),
-            "weight": 0.26,
-        },
-        {
-            "label": "Small-cap participation",
-            "display": _display_spread("IWM", data.get("IWM_C"), "SPY", data.get("SPY_C")),
-            "score": _linear_score(small_cap_spread, -3.0, 3.0),
-            "weight": 0.22,
-        },
-        {
-            "label": "Sector participation",
-            "display": f"{sector_positive}/5 sectors positive" if sector_positive else PLACEHOLDER,
-            "score": _linear_score(sector_positive, 1, 5),
-            "weight": 0.24,
-        },
-        {
-            "label": "Cross-index confirmation",
-            "display": f"{index_positive}/5 indices positive" if index_positive else PLACEHOLDER,
-            "score": _linear_score(index_positive, 1, 5),
-            "weight": 0.16,
-        },
-        {
-            "label": "Mega-cap concentration",
-            "display": _display_spread("QQQ", data.get("QQQ_C"), "RSP", data.get("RSP_C")),
-            "score": _linear_score(mega_cap_gap, 0.0, 4.0, inverse=True),
-            "weight": 0.12,
-        },
+        _metric(
+            "Equal-weight participation",
+            _display_spread("RSP", data.get("RSP_C"), "SPY", data.get("SPY_C")),
+            _linear_score(equal_weight_spread, -2.5, 2.5),
+            0.26,
+        ),
+        _metric(
+            "Small-cap participation",
+            _display_spread("IWM", data.get("IWM_C"), "SPY", data.get("SPY_C")),
+            _linear_score(small_cap_spread, -3.0, 3.0),
+            0.22,
+        ),
+        # SA-13: "0/5 pozitif" gerçek bir gözlemdir ve gösterilir; veri yoksa metrik unavailable.
+        _metric(
+            "Sector participation",
+            f"{sector_positive}/{sector_total} sectors positive",
+            sector_score,
+            0.24,
+            coverage_fraction=sector_total / 5,
+        ),
+        _metric(
+            "Cross-index confirmation",
+            f"{index_positive}/{index_total} indices positive",
+            index_score,
+            0.16,
+            coverage_fraction=index_total / 5,
+        ),
+        _metric(
+            "Mega-cap concentration",
+            _display_spread("QQQ", data.get("QQQ_C"), "RSP", data.get("RSP_C")),
+            _linear_score(mega_cap_gap, 0.0, 4.0, inverse=True),
+            0.12,
+        ),
     ]
     score = _weighted_metric_score(metrics)
-    confidence = _confidence_score(metrics)
-    breadth_trend = clamp_score(
-        (_linear_score(equal_weight_spread, -2.5, 2.5) * 0.35)
-        + (_linear_score(small_cap_spread, -3.0, 3.0) * 0.25)
-        + (_linear_score(sector_positive, 1, 5) * 0.20)
-        + (_linear_score(index_positive, 1, 5) * 0.20)
+    breadth_trend = _weighted_mean(
+        [
+            (_linear_score(equal_weight_spread, -2.5, 2.5), 0.35),
+            (_linear_score(small_cap_spread, -3.0, 3.0), 0.25),
+            (sector_score, 0.20),
+            (index_score, 0.20),
+        ]
     )
-    delta_7d = _delta_from_trend(breadth_trend)
-    return {
+    delta_7d = _delta_from_trend(_or_neutral(breadth_trend))
+    available_metrics = [m for m in metrics if _available(m)] or metrics
+    factor = {
         "key": "macro_breadth",
         "label": "Macro Breadth",
         "score": score,
         "weight": 0.45,
         "delta_7d": delta_7d,
         "trend": "up" if delta_7d > 1 else "down" if delta_7d < -1 else "flat",
-        "state": _factor_state(score),
         "summary": "Makro risk katiliminin mega-cap disina, sektorlere ve small-cap'lere yayilip yayilmadigini olcer.",
         "drivers": _top_drivers(metrics),
         "metrics": metrics,
-        "confidence": confidence,
-        "confidence_label": _confidence_label(confidence),
-        "primary_support": max(metrics, key=lambda item: item["score"])["label"],
-        "primary_risk": min(metrics, key=lambda item: item["score"])["label"],
+        "primary_support": max(available_metrics, key=lambda item: item["score"])["label"],
+        "primary_risk": min(available_metrics, key=lambda item: item["score"])["label"],
         "proxy_note": "ETF ve cross-index proxy'leri kullaniliyor.",
     }
+    return _finalize_factor(factor, metrics)
 
 
 def _build_crypto_breadth_factor(data: dict) -> dict:
-    warnings_list = data.setdefault("_score_warnings", [])
-    total  = _numeric_market_cap(data, "TOTAL_CAP",  "TOTAL_CAP_NUM")
-    total2 = _numeric_market_cap(data, "TOTAL2_CAP", "TOTAL2_CAP_NUM")
-    total3 = _numeric_market_cap(data, "TOTAL3_CAP", "TOTAL3_CAP_NUM")
-    others = _numeric_market_cap(data, "OTHERS_CAP", "OTHERS_CAP_NUM")
-    btc_dom = parse_number(data.get("Dom"))
-    eth_dom = parse_number(data.get("ETH_Dom"))
-    btc_change = parse_number(data.get("BTC_C"))
+    """SA-11 / SA-12: Collinear ve stablecoin içeren oranlar yerine bağımsız iki ölçü.
 
+    * BTC-dışı pay (stablecoin hariç): (TOTAL − BTC − Stable) / (TOTAL − Stable)
+      TOTAL2/TOTAL ≡ 100 − BTC.D, TOTAL3/TOTAL ≡ 100 − BTC.D − ETH.D olduğundan bu dört metrik
+      tek bir ölçüde birleştirildi; stablecoin payı çıkarılarak çöküşte "katılım genişliyor"
+      yanılgısı giderildi.
+    * Altcoin getiri genişliği: izlenen altcoinlerin yüzde kaçı BTC'den iyi performans gösteriyor.
+    """
+    warnings_list = data.setdefault("_score_warnings", [])
+    total = _numeric_market_cap(data, "TOTAL_CAP", "TOTAL_CAP_NUM")
+    total2 = _numeric_market_cap(data, "TOTAL2_CAP", "TOTAL2_CAP_NUM")
+    others = _numeric_market_cap(data, "OTHERS_CAP", "OTHERS_CAP_NUM")
+    stable = _finite(data.get("Total_Stable_Num"))
+    if stable is None:
+        stable = _numeric_market_cap(data, "Total_Stable", "Total_Stable_Num") if data.get("Total_Stable") else None
+    stable_from_dominance = False
+    if stable is None and total is not None:
+        # İkinci kaynak: stablecoin dominansı (STABLE_C_D, %) × TOTAL.
+        stable_dominance = _percent_level(data, "STABLE_C_D")
+        if stable_dominance is not None and 0 < stable_dominance < 100:
+            stable = total * stable_dominance / 100.0
+            stable_from_dominance = True
+    btc_change = _num(data, "BTC_C")
+
+    # TOTAL2/TOTAL ve TOTAL3/TOTAL oranları imkânsız değer kontrolü (clamp alarmı) için hâlâ hesaplanır.
     total2_ratio = _bounded_ratio_pct(total2, total, "TOTAL2/TOTAL", warnings_list)
-    total3_ratio = _bounded_ratio_pct(total3, total, "TOTAL3/TOTAL", warnings_list)
-    others_ratio = _bounded_ratio_pct(others, total, "OTHERS/TOTAL", warnings_list)
-    trend_support = 55
-    if (btc_change or 0) > 2 and (total3_ratio or 0) > 30:
-        trend_support = 78
-    elif (btc_change or 0) > 2 and (total3_ratio or 0) < 24:
-        trend_support = 32
+    _bounded_ratio_pct(_numeric_market_cap(data, "TOTAL3_CAP", "TOTAL3_CAP_NUM"), total, "TOTAL3/TOTAL", warnings_list)
+
+    ex_stable_alt_share = None
+    alt_share_label = "BTC-disi pay (stable haric)"
+    if total is not None and total2 is not None:
+        if stable is not None and 0 < stable < total2:
+            ex_stable_alt_share = _bounded_ratio_pct(
+                total2 - stable, total - stable, "Ex-stable alt share", warnings_list
+            )
+        else:
+            ex_stable_alt_share = total2_ratio
+            alt_share_label = "BTC-disi pay (stable dahil)"
+            warnings_list.append(
+                "Stablecoin market cap unavailable; non-BTC share includes stablecoins (crash-time bias)."
+            )
+    stable_known = total is not None and stable is not None and 0 < stable < total
+    others_base = (total - stable) if stable_known else total
+    others_ratio = (
+        _bounded_ratio_pct(others, others_base, "OTHERS share", warnings_list) if others is not None else None
+    )
+
+    beat_count = 0
+    alt_total = 0
+    if btc_change is not None:
+        for symbol in ALT_BREADTH_SYMBOLS:
+            alt_change = _num(data, f"{symbol}_C")
+            if alt_change is None:
+                continue
+            alt_total += 1
+            if alt_change > btc_change:
+                beat_count += 1
+    alt_breadth_score = _share_score(beat_count, alt_total, min_obs=4)
+    if alt_breadth_score is not None:
+        # %50 BTC'den iyi = nötr (50); hepsi iyi = 100; hiçbiri = 0.
+        alt_breadth_score = clamp_score((beat_count / alt_total) * 100)
 
     metrics = [
-        {
-            "label": "TOTAL2 katilimi",
-            "display": f"{total2_ratio:.1f}%" if total2_ratio is not None else PLACEHOLDER,
-            "score": _linear_score(total2_ratio, 35, 55),
-            "weight": 0.22,
-        },
-        {
-            "label": "TOTAL3 katilimi",
-            "display": f"{total3_ratio:.1f}%" if total3_ratio is not None else PLACEHOLDER,
-            "score": _linear_score(total3_ratio, 20, 42),
-            "weight": 0.26,
-        },
-        {
-            "label": "OTHERS payi",
-            "display": f"{others_ratio:.1f}%" if others_ratio is not None else PLACEHOLDER,
-            "score": _linear_score(others_ratio, 4, 16),
-            "weight": 0.12,
-        },
-        {
-            "label": "BTC dominance",
-            "display": _display(data.get("Dom")),
-            "score": _linear_score(btc_dom, 46, 60, inverse=True),
-            "weight": 0.18,
-        },
-        {
-            "label": "ETH participation",
-            "display": _display(data.get("ETH_Dom")),
-            "score": _linear_score(eth_dom, 8, 20),
-            "weight": 0.10,
-        },
-        {
-            "label": "Alt participation teyidi",
-            "display": _display(data.get("BTC_C")),
-            "score": trend_support,
-            "weight": 0.12,
-        },
+        _metric(
+            alt_share_label,
+            f"{ex_stable_alt_share:.1f}%" if ex_stable_alt_share is not None else None,
+            _linear_score(ex_stable_alt_share, 28, 55),
+            0.45,
+            # Stable dahil yedek oran yanlı bir vekil: kısmi kapsam sayılır (güveni yükseltemez).
+            coverage_fraction=(0.95 if stable_from_dominance else 1.0) if stable_known else 0.8,
+        ),
+        _metric(
+            "OTHERS payi",
+            f"{others_ratio:.1f}%" if others_ratio is not None else None,
+            _linear_score(others_ratio, 4, 16),
+            0.20,
+            coverage_fraction=(0.95 if stable_from_dominance else 1.0) if stable_known else 0.9,
+        ),
+        _metric(
+            "Altcoin getiri genisligi",
+            f"{beat_count}/{alt_total} alt BTC'den iyi" if alt_total else None,
+            alt_breadth_score,
+            0.35,
+            coverage_fraction=alt_total / len(ALT_BREADTH_SYMBOLS),
+        ),
     ]
     score = _weighted_metric_score(metrics)
-    confidence = _confidence_score(metrics)
-    breadth_trend = clamp_score((_linear_score(total3_ratio, 20, 42) * 0.6) + (trend_support * 0.4))
-    delta_7d = _delta_from_trend(breadth_trend)
-    return {
+    breadth_trend = _weighted_mean([(alt_breadth_score, 0.6), (_linear_score(ex_stable_alt_share, 28, 55), 0.4)])
+    delta_7d = _delta_from_trend(_or_neutral(breadth_trend))
+    available_metrics = [m for m in metrics if _available(m)] or metrics
+    factor = {
         "key": "crypto_breadth",
         "label": "Crypto Breadth",
         "score": score,
         "weight": 0.55,
         "delta_7d": delta_7d,
         "trend": "up" if delta_7d > 1 else "down" if delta_7d < -1 else "flat",
-        "state": _factor_state(score),
-        "summary": "Kripto hareketinin BTC disina, alt katmanlara ve market cap segmentlerine yayilip yayilmadigini olcer.",
+        "summary": "Kripto hareketinin BTC disina (stablecoin haric) ve altcoin getirilerine yayilip yayilmadigini olcer.",
         "drivers": _top_drivers(metrics),
         "metrics": metrics,
-        "confidence": confidence,
-        "confidence_label": _confidence_label(confidence),
-        "primary_support": max(metrics, key=lambda item: item["score"])["label"],
-        "primary_risk": min(metrics, key=lambda item: item["score"])["label"],
-        "proxy_note": "TOTAL/TOTAL2/TOTAL3, dominance ve segment proxy'leri kullaniliyor.",
+        "primary_support": max(available_metrics, key=lambda item: item["score"])["label"],
+        "primary_risk": min(available_metrics, key=lambda item: item["score"])["label"],
+        "proxy_note": "Stablecoin haric BTC-disi pay, OTHERS payi ve altcoin/BTC getiri genisligi kullaniliyor.",
     }
+    return _finalize_factor(factor, metrics)
 
 
 def _build_participation_factor(data: dict) -> dict:
     macro = _build_macro_breadth_factor(data)
     crypto = _build_crypto_breadth_factor(data)
-    divergence = abs(macro["score"] - crypto["score"])
-    divergence_penalty = clamp_score(_linear_score(divergence, 8, 35, inverse=True))
-    base_score = (macro["score"] * 0.45) + (crypto["score"] * 0.55)
-    score = clamp_score((base_score * 0.88) + (divergence_penalty * 0.12))
-    trend_mix = clamp_score((macro["score"] * 0.45) + (crypto["score"] * 0.55))
-    delta_7d = _delta_from_trend(trend_mix)
+    both_available = macro["available"] and crypto["available"]
+    divergence = abs(macro["score"] - crypto["score"]) if both_available else None
+    alignment_score = _linear_score(divergence, 8, 35, inverse=True) if divergence is not None else None
+
+    base_score = _weighted_mean(
+        [
+            (macro["score"] if macro["available"] else None, 0.45),
+            (crypto["score"] if crypto["available"] else None, 0.55),
+        ]
+    )
+    if base_score is None:
+        score = 50
+    elif alignment_score is None:
+        score = base_score
+    else:
+        score = clamp_score((base_score * 0.88) + (alignment_score * 0.12))
+    delta_7d = _delta_from_trend(_or_neutral(base_score))
+    # Etiket düzeltmesi (formül #10): ağırlıklar .88·(.45/.55) ve .12 olarak gösterilir.
     metrics = [
         {
             "label": "Macro Breadth",
-            "display": f"{macro['score']}/100 | {macro['state']}",
+            "display": f"{macro['score']}/100 | {macro['state']}" if macro["available"] else PLACEHOLDER,
             "score": macro["score"],
-            "weight": 0.45,
+            "weight": round(0.45 * 0.88, 3),
+            "available": macro["available"],
         },
         {
             "label": "Crypto Breadth",
-            "display": f"{crypto['score']}/100 | {crypto['state']}",
+            "display": f"{crypto['score']}/100 | {crypto['state']}" if crypto["available"] else PLACEHOLDER,
             "score": crypto["score"],
-            "weight": 0.55,
+            "weight": round(0.55 * 0.88, 3),
+            "available": crypto["available"],
         },
         {
             "label": "Participation alignment",
-            "display": f"Gap {divergence} puan",
-            "score": divergence_penalty,
+            "display": f"Gap {divergence} puan" if divergence is not None else PLACEHOLDER,
+            "score": alignment_score if alignment_score is not None else 50,
             "weight": 0.12,
+            "available": alignment_score is not None,
         },
     ]
-    if divergence >= 22:
+    if divergence is not None and divergence >= 22:
         summary = "Macro ve crypto katilimi ayrisiyor; tek cepheden gelen risk-alimi kirilgan olabilir."
+    elif not both_available:
+        summary = "Katilim verisi eksik; yalnizca mevcut cephe (macro veya crypto) skora yansitildi."
     elif score >= 65:
         summary = "Macro ve crypto katilimi birlikte destek veriyor; risk rejimi daha saglikli."
     else:
         summary = "Katilim karisik; hem macro hem crypto tarafinda tam bir senkron yok."
-    return {
+    coverage = (macro["coverage"] * 0.45) + (crypto["coverage"] * 0.55)
+    factor = {
         "key": "participation",
         "label": "Composite Participation",
         "score": score,
         "weight": FACTOR_WEIGHTS["participation"],
         "delta_7d": delta_7d,
         "trend": "up" if delta_7d > 1 else "down" if delta_7d < -1 else "flat",
-        "state": _factor_state(score),
         "summary": summary,
         "drivers": [
-            f"Macro Breadth {_factor_state(macro['score']).lower()} ({macro['score']}/100)",
-            f"Crypto Breadth {_factor_state(crypto['score']).lower()} ({crypto['score']}/100)",
-            f"Macro/Crypto alignment {divergence_penalty}/100",
+            f"Macro Breadth {_factor_state(macro['score'], macro['available']).lower()} ({macro['score']}/100)",
+            f"Crypto Breadth {_factor_state(crypto['score'], crypto['available']).lower()} ({crypto['score']}/100)",
+            f"Macro/Crypto alignment {alignment_score if alignment_score is not None else '-'}/100",
         ],
         "metrics": metrics,
         "subfactors": {"macro": macro, "crypto": crypto},
-        "confidence": clamp_score(
-            (_confidence_score(macro["metrics"]) * 0.45) + (_confidence_score(crypto["metrics"]) * 0.55)
-        ),
-        "confidence_label": _confidence_label(
-            clamp_score((_confidence_score(macro["metrics"]) * 0.45) + (_confidence_score(crypto["metrics"]) * 0.55))
-        ),
+        "coverage": round(coverage, 3),
+        "available": macro["available"] or crypto["available"],
+        "confidence": clamp_score(coverage * 100),
     }
+    factor["confidence_label"] = _confidence_label(factor["confidence"])
+    factor["state"] = _factor_state(score, factor["available"])
+    return factor
 
 
 def _regime_band(score: int) -> str:
@@ -752,73 +987,83 @@ def _fragility_label(score: int) -> str:
 
 
 def _build_fragility(factors: dict[str, dict], data: dict) -> dict:
-    funding = parse_number(data.get("FR")) or 0.0
-    ls_ratio = parse_number(data.get("LS_Ratio")) or 1.0
-    taker = parse_number(data.get("Taker")) or 1.0
-    vix = parse_number(data.get("VIX")) or 20.0
-    btc_change = parse_number(data.get("BTC_C")) or 0.0
-    etf_flow = parse_number(data.get("ETF_FLOW_TOTAL")) or 0.0
-    usdt_d = parse_number(data.get("USDT_D")) or 0.0
-    dxy = parse_number(data.get("DXY")) or 100.0
+    """Kırılganlık bindirmesi.
+
+    SA-21: Önceki sürüm VIX seviyesini (volatility faktöründe %42 ağırlık) ve breadth<45 eşiklerini
+    (participation + confidence + MQS) ikinci/üçüncü kez sayıyordu; bu bayraklar kaldırıldı.
+    VIX yalnızca "yüksek VE yükselen" şok dinamiği olarak; positioning yalnızca uç eşik aşımı ve
+    kombinasyonlar olarak puanlanır.
+    SA-33: Büyük hareketler simetrik cezalandırılmıyor; yalnızca şok tipi düşüş bayrak üretir.
+    SA-09: Funding eşikleri ölçeğe uygun (taban ≈ +0.01%).
+    Eksik girdiler varsayılan değerle doldurulmaz; ilgili bayrak değerlendirilmez.
+    """
+    funding = _num(data, "FR")
+    ls_ratio = _num(data, "LS_Ratio")
+    taker = _num(data, "Taker")
+    vix = _num(data, "VIX")
+    vix_change = _num(data, "VIX_C")
+    btc_change = _num(data, "BTC_C")
+    etf_flow = _etf_flow_value(data)
+    usdt_d = _percent_level(data, "USDT_D")
+    dxy = _num(data, "DXY")
 
     score = 0
     flags = []
 
-    if abs(funding) > 0.012 and ls_ratio > 1.15:
+    funding_extreme = funding is not None and funding > FUNDING_EXTREME_ABOVE
+    funding_caution = funding is not None and (
+        funding > FUNDING_CAUTION_ABOVE or funding < FUNDING_NEGATIVE_CAUTION_BELOW
+    )
+    if funding_extreme and ls_ratio is not None and ls_ratio > 1.15:
         score += 20
-        flags.append("Long positioning kalabaliklasiyor")
-    elif abs(funding) > 0.008:
+        flags.append("Long positioning kalabaliklasiyor (asiri funding + L/S)")
+    elif funding_caution:
         score += 12
-        flags.append("Funding asirilik sinyali veriyor")
+        flags.append("Funding taban seviyesinden belirgin sapti")
 
-    if ls_ratio > 1.18 or ls_ratio < 0.84:
+    # Uç kalabalık eşikleri (faktör skorundaki yumuşak dengeden farklı olarak eşik aşımı bilgisi).
+    if ls_ratio is not None and (ls_ratio > 1.18 or ls_ratio < 0.84):
         score += 10
         flags.append("Long/short dengesi bozuluyor")
 
-    if taker > 1.12 or taker < 0.88:
+    if taker is not None and (taker > 1.12 or taker < 0.88):
         score += 12
         flags.append("Taker akis tek yone yigiliyor")
 
-    if ls_ratio > 1.22 and taker > 1.10:
+    if ls_ratio is not None and taker is not None and ls_ratio > 1.22 and taker > 1.10:
         score += 8
         flags.append("Momentum longlari asiri kalabalik")
 
-    if vix >= 30:
-        score += 24
-        flags.append("Vol rejimi stresli")
-    elif vix >= 24:
-        score += 14
-        flags.append("Vol baskisi yukseliyor")
+    if vix is not None and vix >= 24 and vix_change is not None and vix_change > 0:
+        score += 12 if vix >= 30 else 8
+        flags.append("Vol rejimi stresli ve yukseliyor")
 
-    if abs(btc_change) >= 4:
+    if btc_change is not None and btc_change <= -4:
         score += 10
-        flags.append("Fiyat hareketi sok tipine yaklasti")
+        flags.append("Sok tipi fiyat dususu")
 
-    macro_breadth = factors["participation"]["subfactors"]["macro"]["score"]
-    crypto_breadth = factors["participation"]["subfactors"]["crypto"]["score"]
-    if crypto_breadth < 45:
-        score += 16
-        flags.append("Crypto breadth dar tabanli")
-    if macro_breadth < 45:
-        score += 10
-        flags.append("Macro breadth zayif")
-    if abs(macro_breadth - crypto_breadth) >= 20:
+    participation = factors["participation"]
+    macro_sub = participation["subfactors"]["macro"]
+    crypto_sub = participation["subfactors"]["crypto"]
+    if macro_sub["available"] and crypto_sub["available"] and abs(macro_sub["score"] - crypto_sub["score"]) >= 20:
         score += 10
         flags.append("Macro ve crypto katilimi ayrisiyor")
 
-    if factors["liquidity"]["score"] > 60 and factors["positioning"]["score"] < 45:
+    liquidity = factors["liquidity"]
+    positioning = factors["positioning"]
+    if liquidity["available"] and positioning["available"] and liquidity["score"] > 60 and positioning["score"] < 45:
         score += 12
         flags.append("Likidite var ama positioning asiri kalabalik")
 
-    if factors["positioning"]["score"] < 40 and btc_change > 2:
+    if positioning["available"] and btc_change is not None and positioning["score"] < 40 and btc_change > 2:
         score += 10
         flags.append("Yukselis kalabalik trade ile devam ediyor")
 
-    if etf_flow < 0 and btc_change > 0:
+    if etf_flow is not None and btc_change is not None and etf_flow < 0 and btc_change > 0:
         score += 10
         flags.append("Fiyat-akis ayrismasi var")
 
-    if usdt_d >= 7.5 or dxy >= 103:
+    if (usdt_d is not None and usdt_d >= 7.5) or (dxy is not None and dxy >= 103):
         score += 8
         flags.append("Savunmaci nakit talebi yukseliyor")
 
@@ -842,23 +1087,38 @@ def build_regime_scores(data: dict) -> dict:
     }
 
     for factor in factors.values():
-        factor["contribution"] = round(factor["score"] * factor["weight"], 1)
+        # SA-58: Katkılar toplamdan önce yuvarlanmıyor; yalnızca gösterim için yuvarlanır.
+        factor["contribution_raw"] = factor["score"] * factor["weight"] if factor["available"] else 0.0
+        factor["contribution"] = round(factor["contribution_raw"], 1)
         factor["weight_pct"] = int(round(factor["weight"] * 100))
         factor["trend_text"] = _factor_trend_text(factor["delta_7d"])
-        factor["confidence"] = factor.get("confidence", _confidence_score(factor["metrics"]))
-        factor["confidence_label"] = factor.get("confidence_label", _confidence_label(factor["confidence"]))
-        factor["primary_support"] = max(factor["metrics"], key=lambda item: item["score"])["label"]
-        factor["primary_risk"] = min(factor["metrics"], key=lambda item: item["score"])["label"]
+        available_metrics = [m for m in factor["metrics"] if _available(m)] or factor["metrics"]
+        factor.setdefault("primary_support", max(available_metrics, key=lambda item: item["score"])["label"])
+        factor.setdefault("primary_risk", min(available_metrics, key=lambda item: item["score"])["label"])
+        factor["primary_support"] = max(available_metrics, key=lambda item: item["score"])["label"]
+        factor["primary_risk"] = min(available_metrics, key=lambda item: item["score"])["label"]
 
-    base_score = clamp_score(sum(factor["contribution"] for factor in factors.values()))
+    available_factors = {key: factor for key, factor in factors.items() if factor["available"]}
+    unavailable_keys = [key for key, factor in factors.items() if not factor["available"]]
+    available_weight = sum(factor["weight"] for factor in available_factors.values())
+    regime_available = len(unavailable_keys) <= MAX_UNAVAILABLE_FACTORS and available_weight > 0
+
+    # SA-01: Overall yalnızca mevcut faktörlerle, ağırlıkları yeniden normalize ederek hesaplanır.
+    if available_weight > 0:
+        base_score = clamp_score(sum(f["contribution_raw"] for f in available_factors.values()) / available_weight)
+    else:
+        base_score = 50
     fragility = _build_fragility(factors, data)
     penalty = round(fragility["score"] * 0.18, 1)
-    overall = clamp_score(base_score - penalty)
-    dominant_driver = max(factors.values(), key=lambda factor: factor["contribution"])
-    weakest_driver = min(factors.values(), key=lambda factor: factor["score"])
-    regime_band = _regime_band(overall)
+    overall = clamp_score(base_score - fragility["score"] * 0.18)
+    ranked = list(available_factors.values()) or list(factors.values())
+    dominant_driver = max(ranked, key=lambda factor: factor["contribution_raw"])
+    weakest_driver = min(ranked, key=lambda factor: factor["score"])
+    regime_band = _regime_band(overall) if regime_available else UNAVAILABLE_BAND
 
-    if overall >= 61 and fragility["score"] >= 70:
+    if not regime_available:
+        overlay = "Veri Yetersiz"
+    elif overall >= 61 and fragility["score"] >= 70:
         overlay = "Risk-On but Crowded"
     elif overall >= 50 and fragility["score"] >= 50:
         overlay = "Constructive but Fragile"
@@ -871,10 +1131,12 @@ def build_regime_scores(data: dict) -> dict:
     else:
         overlay = regime_band
 
-    if overall >= 75 and fragility["score"] <= 40:
+    if not regime_available:
+        bias = "Veri yetersiz; rejim skoru yorumlanmamali ve karar uretilmez."
+    elif overall >= 75 and fragility["score"] <= 40:
         bias = "Risk alimi destekleniyor; momentum genis tabanli kaliyor."
     elif overall >= 60 and fragility["score"] <= 60:
-        bias = "Risk-on korunabilir ama pozisyon boyutlari secici tutulmali."
+        bias = "Risk-on korunabilir ama teyit secici aranmali."
     elif overall >= 60:
         bias = "Yapıcı rejim var ancak crowding ve vol nedeniyle taktik kalmak gerekiyor."
     elif overall >= 45:
@@ -887,36 +1149,48 @@ def build_regime_scores(data: dict) -> dict:
     invalidate_conditions = []
     macro_breadth_factor = factors["participation"]["subfactors"]["macro"]
     crypto_breadth_factor = factors["participation"]["subfactors"]["crypto"]
-    if macro_breadth_factor["score"] < 50:
+    if unavailable_keys:
+        invalidate_conditions.append(
+            "Veri kapsami yetersiz faktorler: " + ", ".join(factors[key]["label"] for key in unavailable_keys) + "."
+        )
+    if macro_breadth_factor["available"] and macro_breadth_factor["score"] < 50:
         invalidate_conditions.append("Macro breadth zayiflarsa risk-on tezi sadece mega-cap omuzlarinda kalir.")
-    if crypto_breadth_factor["score"] < 50:
+    if crypto_breadth_factor["available"] and crypto_breadth_factor["score"] < 50:
         invalidate_conditions.append("Crypto breadth 50 altinda kalirsa hareket BTC-odakli ve dar tabanli hale gelir.")
-    if abs(macro_breadth_factor["score"] - crypto_breadth_factor["score"]) >= 20:
+    if (
+        macro_breadth_factor["available"]
+        and crypto_breadth_factor["available"]
+        and abs(macro_breadth_factor["score"] - crypto_breadth_factor["score"]) >= 20
+    ):
         invalidate_conditions.append(
             "Macro ve crypto katilimi daha fazla ayrisirse composite participation kirilganlasir."
         )
-    if factors["volatility"]["score"] < 55:
-        invalidate_conditions.append(
-            f"VIX {data.get('VIX', PLACEHOLDER)} uzerinde yukselmeye devam ederse stres artar."
-        )
-    if factors["positioning"]["score"] < 50:
+    if factors["volatility"]["available"] and factors["volatility"]["score"] < 55:
+        invalidate_conditions.append(f"VIX {_display(data.get('VIX'))} uzerinde yukselmeye devam ederse stres artar.")
+    if factors["positioning"]["available"] and factors["positioning"]["score"] < 50:
         invalidate_conditions.append("Funding, L/S ve taker tek yone daha fazla yigilirsa crowding artar.")
-    if factors["liquidity"]["score"] < 55:
+    if factors["liquidity"]["available"] and factors["liquidity"]["score"] < 55:
         invalidate_conditions.append("ETF akisi zayiflar ve DXY sert yukselirse likidite desteği kaybolur.")
     if not invalidate_conditions:
         invalidate_conditions.append("Belirgin invalidate kosulu yok; mevcut rejim saglikli gorunuyor.")
 
     confidence = _regime_confidence_score(factors, overall, fragility, invalidate_conditions)
+    data_coverage = clamp_score(
+        sum(factor["confidence"] * factor["weight"] for factor in factors.values())
+        / sum(factor["weight"] for factor in factors.values())
+    )
 
     watch_next = [
-        f"ETF akisi {data.get('ETF_FLOW_TOTAL', PLACEHOLDER)} ve DXY {data.get('DXY', PLACEHOLDER)}",
-        f"Funding {data.get('FR', PLACEHOLDER)} | L/S {data.get('LS_Ratio', PLACEHOLDER)} | Taker {data.get('Taker', PLACEHOLDER)}",
-        f"Macro breadth RSP {data.get('RSP_C', PLACEHOLDER)} | IWM {data.get('IWM_C', PLACEHOLDER)} | SPY {data.get('SPY_C', PLACEHOLDER)}",
-        f"Crypto breadth TOTAL3 {data.get('TOTAL3_CAP', PLACEHOLDER)} | BTC Dom {data.get('Dom', PLACEHOLDER)} | VIX {data.get('VIX', PLACEHOLDER)}",
+        f"ETF akisi {_display(data.get('ETF_FLOW_TOTAL'))} ve DXY {_display(data.get('DXY'))}",
+        f"Funding {_display(data.get('FR'))} | L/S {_display(data.get('LS_Ratio'))} | Taker {_display(data.get('Taker'))}",
+        f"Macro breadth RSP {_display(data.get('RSP_C'))} | IWM {_display(data.get('IWM_C'))} | SPY {_display(data.get('SPY_C'))}",
+        f"Crypto breadth TOTAL3 {_display(data.get('TOTAL3_CAP'))} | BTC Dom {_display(data.get('Dom'))} | VIX {_display(data.get('VIX'))}",
     ]
 
     return {
         "overall": overall,
+        "available": regime_available,
+        "unavailable_factors": [factors[key]["label"] for key in unavailable_keys],
         "base_score": base_score,
         "penalty": penalty,
         "regime_band": regime_band,
@@ -924,9 +1198,15 @@ def build_regime_scores(data: dict) -> dict:
         "fragility": fragility,
         "dominant_driver": dominant_driver["label"],
         "weakest_driver": weakest_driver["label"],
-        "summary": f"{dominant_driver['label']} rejimi tasiyor, {weakest_driver['label']} ise en zayif halka.",
+        "summary": (
+            f"{dominant_driver['label']} rejimi tasiyor, {weakest_driver['label']} ise en zayif halka."
+            if regime_available
+            else "Veri kapsami yetersiz; rejim siniflandirmasi yapilmadi."
+        ),
         "confidence": confidence,
         "confidence_label": _regime_confidence_label(confidence, fragility["score"]),
+        "data_coverage": data_coverage,
+        "calibration_note": UNCALIBRATED_NOTE,
         "bias": bias,
         "invalidate_conditions": invalidate_conditions[:3],
         "watch_next": watch_next,
@@ -942,44 +1222,44 @@ def build_regime_scores(data: dict) -> dict:
 
 
 def build_scenario_matrix(data: dict) -> list[dict]:
-    current_price = parse_number(data.get("BTC_P")) or parse_number(data.get("BTC_Now")) or 0.0
-    support = parse_number(data.get("Sup_Wall")) or (current_price * 0.98 if current_price else 0.0)
-    resistance = parse_number(data.get("Res_Wall")) or (current_price * 1.02 if current_price else 0.0)
+    """SA-41: Order book duvarı yoksa ±%2 gibi uydurma seviyeler üretilmez."""
+    support = _num(data, "Sup_Wall")
+    resistance = _num(data, "Res_Wall")
 
     return [
         {
             "Scenario": "Bullish",
-            "Trigger": f"Fiyat {resistance:,.0f} ustu kalirsa" if resistance else PLACEHOLDER,
-            "Follow-through": f"ETF akisi {data.get('ETF_FLOW_TOTAL', PLACEHOLDER)} ve funding {data.get('FR', PLACEHOLDER)} destekleyici olmali",
+            "Trigger": f"Fiyat {resistance:,.0f} ustu kalirsa" if resistance else "Direnc seviyesi verisi yok",
+            "Follow-through": f"ETF akisi {_display(data.get('ETF_FLOW_TOTAL'))} ve funding {_display(data.get('FR'))} destekleyici olmali",
         },
         {
             "Scenario": "Base",
             "Trigger": (
                 f"Fiyat {support:,.0f} - {resistance:,.0f} araliginda kalirsa"
                 if support and resistance
-                else PLACEHOLDER
+                else "Seviye verisi yok"
             ),
-            "Follow-through": f"VIX {data.get('VIX', PLACEHOLDER)} ve USDT.D {data.get('USDT_D', PLACEHOLDER)} dengeyi korumali",
+            "Follow-through": f"VIX {_display(data.get('VIX'))} ve USDT.D {_display(data.get('USDT_D'))} dengeyi korumali",
         },
         {
             "Scenario": "Bear",
-            "Trigger": f"Fiyat {support:,.0f} alti kapanirsa" if support else PLACEHOLDER,
-            "Follow-through": f"Funding {data.get('FR', PLACEHOLDER)} ve ETF netflow {data.get('ETF_FLOW_TOTAL', PLACEHOLDER)} zayiflamayi teyit etmeli",
+            "Trigger": f"Fiyat {support:,.0f} alti kapanirsa" if support else "Destek seviyesi verisi yok",
+            "Follow-through": f"Funding {_display(data.get('FR'))} ve ETF netflow {_display(data.get('ETF_FLOW_TOTAL'))} zayiflamayi teyit etmeli",
         },
     ]
 
 
 def build_alerts(data: dict, thresholds: dict) -> list[dict]:
     alerts = []
-    funding  = parse_number(data.get("FR"))
-    vix      = parse_number(data.get("VIX"))
+    funding = parse_number(data.get("FR"))
+    vix = parse_number(data.get("VIX"))
     etf_flow = parse_number(data.get("ETF_FLOW_TOTAL"))
-    dxy      = parse_number(data.get("DXY"))
+    dxy = parse_number(data.get("DXY"))
 
     funding_above = thresholds.get("funding_above")
-    vix_above     = thresholds.get("vix_above")
-    etf_below     = thresholds.get("etf_flow_below")
-    dxy_above     = thresholds.get("dxy_above")
+    vix_above = thresholds.get("vix_above")
+    etf_below = thresholds.get("etf_flow_below")
+    dxy_above = thresholds.get("dxy_above")
 
     if funding is not None and funding_above is not None and funding > funding_above:
         alerts.append(
@@ -1009,7 +1289,7 @@ def build_alerts(data: dict, thresholds: dict) -> list[dict]:
         alerts.append(
             {
                 "title": "DXY alarmi",
-                "detail": f"DXY {data.get('DXY', PLACEHOLDER)} | esik {dxy_above:.2f} — g—l dolar kripto iin baskıcı",
+                "detail": f"DXY {data.get('DXY', PLACEHOLDER)} | esik {dxy_above:.2f} — güçlü dolar kripto için baskıcı",
                 "level": "warning",
             }
         )
@@ -1035,7 +1315,12 @@ def build_daily_summary_markdown(
         "# Gunluk Ozet",
         "",
         f"- BTC: {data.get('BTC_P', PLACEHOLDER)} | 24s {data.get('BTC_C', PLACEHOLDER)}",
-        f"- Rejim skoru: {analytics['scores']['overall']}/100",
+        (
+            f"- Rejim skoru: {analytics['scores']['overall']}/100"
+            if analytics["scores"].get("available", True)
+            else "- Rejim skoru: VERI YETERSIZ"
+        ),
+        f"- Veri kalitesi uyarilari: {len(analytics.get('validation_warnings', []))}",
         f"- Likidite: {brief['liquidity']['title']}",
         f"- Pozisyonlanma: {brief['positioning']['title']}",
         f"- Odak seviye: {brief['focus']['detail']}",
@@ -1098,10 +1383,22 @@ def markdown_to_basic_pdf_bytes(markdown_text: str) -> bytes:
 
 
 REQUIRED_RISK_ON_OFF_FIELDS = {
-    "global_score", "global_signal", "strict_score", "strict_signal",
-    "live_score", "sync_q", "agree_q", "regions", "macro_stress",
-    "phase", "side_bias", "playbook", "confidence_tier",
-    "decomposition", "cross_asset_transmission", "ai_analysis",
+    "global_score",
+    "global_signal",
+    "strict_score",
+    "strict_signal",
+    "live_score",
+    "sync_q",
+    "agree_q",
+    "regions",
+    "macro_stress",
+    "phase",
+    "side_bias",
+    "playbook",
+    "confidence_tier",
+    "decomposition",
+    "cross_asset_transmission",
+    "ai_analysis",
 }
 
 TELEMETRY_METRIC_NAMES = {
@@ -1151,6 +1448,7 @@ def _source_timestamp_span_seconds(data: dict) -> float:
 
 def _yfinance_failed_symbol_count(data: dict) -> int:
     import re as _re
+
     failed_symbols: set[str] = set()
     for source, entry in _health_entries(data).items():
         if "yfinance" not in source.lower() or entry.get("ok"):
@@ -1171,6 +1469,14 @@ def _collect_validation_warnings(data: dict, payload: dict) -> list[str]:
         warnings.append(f"Source timestamp span is {span_seconds:.0f}s; same-session comparability is reduced.")
     for region in payload.get("risk_on_off", {}).get("regions", []):
         warnings.extend(region.get("warnings", []))
+    scores = payload.get("scores", {})
+    for label in scores.get("unavailable_factors", []):
+        warnings.append(f"Factor {label} has insufficient data coverage; excluded from overall score.")
+    if scores and not scores.get("available", True):
+        warnings.append("Regime score UNAVAILABLE: too many factors lack data; no trade verdict is produced.")
+    verdict = payload.get("decision", {}).get("verdict", {})
+    if verdict.get("risk_off_gate"):
+        warnings.append("Structural regime and daily Global Risk-On/Off disagree; GO verdict downgraded to SELECTIVE.")
     return sorted(set(warnings))
 
 
@@ -1262,37 +1568,90 @@ def _alert(severity: str, code: str, message: str, value, threshold) -> dict:
     return {"severity": severity, "code": code, "message": message, "value": value, "threshold": threshold}
 
 
-def _build_observability_alerts(telemetry: dict) -> list[dict]:
+def _build_observability_alerts(telemetry: dict, payload: dict | None = None) -> list[dict]:
     metrics = telemetry.get("metrics", {})
     alerts = []
+    scores = (payload or {}).get("scores", {})
+    if scores and not scores.get("available", True):
+        alerts.append(
+            _alert(
+                "critical",
+                "REGIME_UNAVAILABLE",
+                "Regime score is UNAVAILABLE because data coverage is insufficient; no verdict is published.",
+                ", ".join(scores.get("unavailable_factors", [])),
+                f"<= {MAX_UNAVAILABLE_FACTORS} unavailable factors",
+            )
+        )
     if metrics.get("unknown_region_count", 0) >= 2:
-        alerts.append(_alert("critical", "UNKNOWN_REGION_COVERAGE",
-            "Two or more region cards are UNKNOWN; global risk confidence must be discounted.",
-            metrics.get("unknown_region_count"), ">=2"))
+        alerts.append(
+            _alert(
+                "critical",
+                "UNKNOWN_REGION_COVERAGE",
+                "Two or more region cards are UNKNOWN; global risk confidence must be discounted.",
+                metrics.get("unknown_region_count"),
+                ">=2",
+            )
+        )
     if metrics.get("source_timestamp_span_seconds", 0) > 900:
-        alerts.append(_alert("warning", "SOURCE_TIMESTAMP_MISMATCH",
-            "Source timestamps are outside same-session tolerance.",
-            metrics.get("source_timestamp_span_seconds"), ">900"))
+        alerts.append(
+            _alert(
+                "warning",
+                "SOURCE_TIMESTAMP_MISMATCH",
+                "Source timestamps are outside same-session tolerance.",
+                metrics.get("source_timestamp_span_seconds"),
+                ">900",
+            )
+        )
     if metrics.get("crypto_cap_ratio_clamp_count", 0) > 0:
-        alerts.append(_alert("critical", "CRYPTO_RATIO_CLAMP",
-            "At least one crypto market-cap ratio was impossible and had to be clamped.",
-            metrics.get("crypto_cap_ratio_clamp_count"), ">0"))
+        alerts.append(
+            _alert(
+                "critical",
+                "CRYPTO_RATIO_CLAMP",
+                "At least one crypto market-cap ratio was impossible and had to be clamped.",
+                metrics.get("crypto_cap_ratio_clamp_count"),
+                ">0",
+            )
+        )
     if metrics.get("validation_warning_count", 0) > 0:
-        alerts.append(_alert("warning", "VALIDATION_WARNINGS_PRESENT",
-            "Score payload contains validation warnings that should be visible to the operator.",
-            metrics.get("validation_warning_count"), ">0"))
+        alerts.append(
+            _alert(
+                "warning",
+                "VALIDATION_WARNINGS_PRESENT",
+                "Score payload contains validation warnings that should be visible to the operator.",
+                metrics.get("validation_warning_count"),
+                ">0",
+            )
+        )
     if metrics.get("decision_verdict_flip_count", 0) >= 3:
-        alerts.append(_alert("critical", "DECISION_VERDICT_FLIP_SPIKE",
-            "Decision verdict flip count is anomalously high for the replay/live window.",
-            metrics.get("decision_verdict_flip_count"), ">=3"))
+        alerts.append(
+            _alert(
+                "critical",
+                "DECISION_VERDICT_FLIP_SPIKE",
+                "Decision verdict flip count is anomalously high for the replay/live window.",
+                metrics.get("decision_verdict_flip_count"),
+                ">=3",
+            )
+        )
     if metrics.get("global_signal_flip_count", 0) >= 3:
-        alerts.append(_alert("critical", "GLOBAL_SIGNAL_FLIP_SPIKE",
-            "Global signal flip count is anomalously high for the replay/live window.",
-            metrics.get("global_signal_flip_count"), ">=3"))
+        alerts.append(
+            _alert(
+                "critical",
+                "GLOBAL_SIGNAL_FLIP_SPIKE",
+                "Global signal flip count is anomalously high for the replay/live window.",
+                metrics.get("global_signal_flip_count"),
+                ">=3",
+            )
+        )
     if metrics.get("data_health_failed_source_count", 0) > 2:
-        alerts.append(_alert("warning", "FAILED_SOURCE_COUNT",
-            "Multiple providers failed in this snapshot.",
-            metrics.get("data_health_failed_source_count"), ">2"))
+        alerts.append(
+            _alert(
+                "warning",
+                "FAILED_SOURCE_COUNT",
+                "Multiple providers failed in this snapshot.",
+                metrics.get("data_health_failed_source_count"),
+                ">2",
+            )
+        )
     return alerts
 
 
@@ -1311,7 +1670,11 @@ def _provider_impact_for_source(source: str) -> dict:
     if source.startswith("FRED"):
         return {"source": source, "policy": "visible_fallback", "impacted_cards": ["Policy & Liquidity", "Data Atlas"]}
     if "market cap" in source.lower():
-        return {"source": source, "policy": "fallback_then_warn", "impacted_cards": ["Crypto Breadth", "Composite Participation", "MQS"]}
+        return {
+            "source": source,
+            "policy": "fallback_then_warn",
+            "impacted_cards": ["Crypto Breadth", "Composite Participation", "MQS"],
+        }
     return {"source": source, "policy": "visible_warning", "impacted_cards": ["Data Quality"]}
 
 
@@ -1320,11 +1683,13 @@ def _build_provider_degradation_policy(data: dict, payload: dict) -> dict:
     policies = [_provider_impact_for_source(source) for source in failed]
     for region in payload.get("risk_on_off", {}).get("regions", []):
         if region.get("signal") == "UNKNOWN":
-            policies.append({
-                "source": f"{region.get('name')} coverage",
-                "policy": "force_unknown",
-                "impacted_cards": [region.get("name"), "Global Risk On/Off"],
-            })
+            policies.append(
+                {
+                    "source": f"{region.get('name')} coverage",
+                    "policy": "force_unknown",
+                    "impacted_cards": [region.get("name"), "Global Risk On/Off"],
+                }
+            )
     return {"mode": "visible_degradation" if policies else "normal", "policies": policies}
 
 
@@ -1332,25 +1697,21 @@ def _build_decision_explainability(payload: dict, telemetry: dict) -> dict:
     scores = payload.get("scores", {})
     decision = payload.get("decision", {})
     verdict = decision.get("verdict", {})
-    mqs = decision.get("mqs", {})
-    ews = decision.get("ews", {})
     risk = payload.get("risk_on_off", {})
     factors = scores.get("factors", [])
     factor_by_label = {factor.get("label"): factor for factor in factors}
 
-    threshold_hits = []
-    if mqs.get("score", 0) < 45:
-        threshold_hits.append({"code": "MQS_HARD_NO", "value": mqs.get("score"), "threshold": "<45"})
-    if ews.get("score", 0) < 40:
-        threshold_hits.append({"code": "EWS_HARD_NO", "value": ews.get("score"), "threshold": "<40"})
-    if scores.get("fragility", {}).get("score", 0) >= 70:
-        threshold_hits.append({"code": "FRAGILITY_HARD_NO", "value": scores.get("fragility", {}).get("score"), "threshold": ">=70"})
-    if scores.get("overall", 0) < 35:
-        threshold_hits.append({"code": "OVERALL_HARD_NO", "value": scores.get("overall"), "threshold": "<35"})
-    if mqs.get("score", 0) >= 60 and ews.get("score", 0) >= 58:
-        threshold_hits.append({"code": "GO_GATE_OPEN", "value": f"MQS {mqs.get('score')} / EWS {ews.get('score')}", "threshold": "60/58"})
+    # SA-06: Eşik isabetleri artık verdict fonksiyonunun kendi döndürdüğü tetikleyicilerden okunur;
+    # explainability ile karar aynı eşikleri (domain/thresholds.py) kullanır.
+    threshold_hits = [dict(item) for item in verdict.get("triggers", [])]
     if telemetry.get("metrics", {}).get("unknown_region_count", 0):
-        threshold_hits.append({"code": "DATA_QUALITY_DISCOUNT", "value": telemetry["metrics"]["unknown_region_count"], "threshold": "unknown regions > 0"})
+        threshold_hits.append(
+            {
+                "code": "DATA_QUALITY_DISCOUNT",
+                "value": telemetry["metrics"]["unknown_region_count"],
+                "threshold": "unknown regions > 0",
+            }
+        )
 
     reason_codes = [item["code"] for item in threshold_hits]
     if not reason_codes:
@@ -1361,8 +1722,14 @@ def _build_decision_explainability(payload: dict, telemetry: dict) -> dict:
     weakest_label = scores.get("weakest_driver", "-")
     dominant = factor_by_label.get(dominant_label, {})
     weakest = factor_by_label.get(weakest_label, {})
-    top_positive = [{"label": i.get("label"), "value": i.get("change"), "impact": i.get("impact")} for i in risk.get("drivers", [])[:3]]
-    top_negative = [{"label": i.get("label"), "value": i.get("change"), "impact": i.get("impact")} for i in risk.get("drags", [])[:3]]
+    top_positive = [
+        {"label": i.get("label"), "value": i.get("change"), "impact": i.get("impact")}
+        for i in risk.get("drivers", [])[:3]
+    ]
+    top_negative = [
+        {"label": i.get("label"), "value": i.get("change"), "impact": i.get("impact")}
+        for i in risk.get("drags", [])[:3]
+    ]
 
     return {
         "decision_reason_codes": reason_codes,
@@ -1382,17 +1749,49 @@ def _build_decision_explainability(payload: dict, telemetry: dict) -> dict:
     }
 
 
+def build_data_quality_summary(payload: dict) -> dict:
+    """SA-04: UI, Telegram ve AI prompt'unun ortak kullandığı veri kalitesi özeti."""
+    alerts = payload.get("observability_alerts", [])
+    warnings = payload.get("validation_warnings", [])
+    critical = [alert for alert in alerts if alert.get("severity") == "critical"]
+    scores = payload.get("scores", {})
+    if critical or not scores.get("available", True):
+        level = "critical"
+    elif warnings or alerts:
+        level = "warning"
+    else:
+        level = "ok"
+    return {
+        "level": level,
+        "warning_count": len(warnings),
+        "critical_count": len(critical),
+        "alert_count": len(alerts),
+        "headline": (
+            "Veri kalitesi kritik: skorlar kesin dil ile yorumlanmamali."
+            if level == "critical"
+            else f"Veri kalitesi: {len(warnings)} uyari." if level == "warning" else "Veri kalitesi: uyari yok."
+        ),
+        "warnings": warnings[:8],
+        "critical_alerts": [alert.get("message") for alert in critical][:4],
+        "data_coverage": scores.get("data_coverage"),
+        "calibration_note": UNCALIBRATED_NOTE,
+    }
+
+
 def build_analytics_payload(data: dict, previous_payload: dict | None = None) -> dict:
     scores = build_regime_scores(data)
+    risk_on_off = build_risk_on_off(data)
     payload = {
-        "scores":     scores,
-        "scenarios":  build_scenario_matrix(data),
-        "decision":   build_decision_verdict(data, scores),
-        "risk_on_off": build_risk_on_off(data),
+        "scores": scores,
+        "scenarios": build_scenario_matrix(data),
+        # SA-05: Karar motoru artık günlük Global Risk-On/Off sinyalini de girdi olarak alır.
+        "decision": build_decision_verdict(data, scores, risk_on_off=risk_on_off),
+        "risk_on_off": risk_on_off,
     }
     payload["validation_warnings"] = _collect_validation_warnings(data, payload)
     payload["telemetry"] = _build_production_telemetry(data, payload, previous_payload=previous_payload)
-    payload["observability_alerts"] = _build_observability_alerts(payload["telemetry"])
+    payload["observability_alerts"] = _build_observability_alerts(payload["telemetry"], payload)
+    payload["data_quality"] = build_data_quality_summary(payload)
     payload["provider_degradation"] = _build_provider_degradation_policy(data, payload)
     explainability = _build_decision_explainability(payload, payload["telemetry"])
     payload["decision"]["explainability"] = explainability
@@ -1415,152 +1814,177 @@ def build_analytics_payload(data: dict, previous_payload: dict | None = None) ->
 # Verdict: EVET / DİKKAT / HAYIR
 #
 
+
 def _build_mqs(scores: dict) -> dict:
     """
-    Market Quality Score — piyasa ortamının işlem iin ne kadar elverişli olduğunu işler.
-    Mevcut faktrlerin ağırlıklı kompoziti; fragility cezası uygulanır.
-    
-    Bileşenler:
-      Liquidity    %30  — para akıcı ve dolar baskısı
-      Volatility   %25  — VIX ve BTC volatilitesi
-      Positioning  %20  — crowding ve dengesiz pozisyonlar
-      Participation %25 — macro + crypto breadth uyumu
+    Market Quality Score — piyasa ortamının işlem için ne kadar elverişli olduğunu ölçer.
+
+    SA-53: Rejimle aynı faktör ağırlıkları (domain/thresholds.FACTOR_WEIGHTS) kullanılır.
+    SA-21: Fragility cezası MQS'ten çıkarıldı; fragility overall ve verdict kapısında zaten
+    bulunduğu için üçüncü kez sayılmıyor. Yalnızca macro/crypto hizalama boşluğu cezası kalır.
+    Kullanılamayan faktörler ağırlık dışı bırakılır.
     """
     factors = {f["key"]: f for f in scores["factors"]}
-    
-    liq   = factors["liquidity"]["score"]
-    vol   = factors["volatility"]["score"]
-    pos   = factors["positioning"]["score"]
-    part  = factors["participation"]["score"]
-    frag  = scores["fragility"]["score"]
-    
-    base = (
-        liq  * 0.30 +
-        vol  * 0.25 +
-        pos  * 0.20 +
-        part * 0.25
-    )
-    
-    # Fragility cezası: fragility 35 üstünde her puan %0.22 dir
-    frag_penalty = max(0.0, (frag - 35) * 0.22)
-    
-    # Alignment gap cezası
-    m_bread = scores["participation"]["subfactors"]["macro"]["score"]
-    c_bread = scores["participation"]["subfactors"]["crypto"]["score"]
-    gap_penalty = max(0.0, (abs(m_bread - c_bread) - 10) * 0.25)
-    
-    mqs = clamp_score(base - frag_penalty - gap_penalty)
-    
-    # Bileşen dağılımı (görsel bar için)
-    components = [
-        {"key": "liquidity",    "label": "Liquidity",    "score": liq,  "weight": 30},
-        {"key": "volatility",   "label": "Volatility",   "score": vol,  "weight": 25},
-        {"key": "positioning",  "label": "Positioning",  "score": pos,  "weight": 20},
-        {"key": "participation","label": "Participation","score": part, "weight": 25},
-    ]
-    
-    # En g—l ve en zayıf bileşen
-    strongest = max(components, key=lambda c: c["score"])
-    weakest   = min(components, key=lambda c: c["score"])
-    
+
+    components = []
+    for key, label in (
+        ("liquidity", "Liquidity"),
+        ("volatility", "Volatility"),
+        ("positioning", "Positioning"),
+        ("participation", "Participation"),
+    ):
+        factor = factors[key]
+        components.append(
+            {
+                "key": key,
+                "label": label,
+                "score": factor["score"],
+                "weight": int(round(FACTOR_WEIGHTS[key] * 100)),
+                "available": factor.get("available", True),
+            }
+        )
+
+    base = _weighted_mean([(c["score"] if c["available"] else None, FACTOR_WEIGHTS[c["key"]]) for c in components])
+    base = 50 if base is None else base
+
+    macro_sub = scores["participation"]["subfactors"]["macro"]
+    crypto_sub = scores["participation"]["subfactors"]["crypto"]
+    gap_penalty = 0.0
+    if macro_sub.get("available", True) and crypto_sub.get("available", True):
+        gap_penalty = max(0.0, (abs(macro_sub["score"] - crypto_sub["score"]) - 10) * 0.25)
+
+    mqs = clamp_score(base - gap_penalty)
+    ranked = [c for c in components if c["available"]] or components
+    strongest = max(ranked, key=lambda c: c["score"])
+    weakest = min(ranked, key=lambda c: c["score"])
+
     if mqs >= 62:
-        label = "Elverişli"
-        color = "positive"
+        label, color = "Elverişli", "positive"
     elif mqs >= 45:
-        label = "Karışık"
-        color = "warning"
+        label, color = "Karışık", "warning"
     else:
-        label = "Elverişsiz"
-        color = "negative"
-    
+        label, color = "Elverişsiz", "negative"
+
     return {
-        "score":      mqs,
-        "label":      label,
-        "color":      color,
+        "score": mqs,
+        "label": label,
+        "color": color,
         "components": components,
-        "strongest":  strongest["label"],
-        "weakest":    weakest["label"],
-        "frag_penalty":  round(frag_penalty, 1),
-        "gap_penalty":   round(gap_penalty, 1),
+        "strongest": strongest["label"],
+        "weakest": weakest["label"],
+        "frag_penalty": 0.0,
+        "gap_penalty": round(gap_penalty, 1),
     }
 
 
 def _build_ews(data: dict, scores: dict) -> dict:
     """
     Execution Window Score — şu an işlem zamanlaması uygun mu?
-    Order book, momentum ve volatility hızına bakarak kırılma/geri çekilme
-    kalitesini değerlendirir.
 
-    Bileşenler:
-      Order book signal  %30  — destek/direnç sağlamlığı
+    Bileşenler (mevcut olanlarla yeniden normalize edilir):
+      Order book signal  %30  — net bir seviye olup olmadığı (yön değil, tanımlı risk)
       Momentum quality   %25  — fiyat-akış uyumu (direction-aware)
-      Vol regime         %25  — ani şok riski
-      Positioning room   %20  — squeeze ve crowding alanı
+      Vol regime         %25
+      Positioning room   %20
+
+    SA-15: Eksik Taker/ETF verisi artık "uyumlu" sayılmıyor; ilgili bileşen dışarıda kalır.
+    SA-31: Order book yakınlığı "güç" değildir; tek yönlü net seviye için skor 76 → 62'ye indirildi
+    ve order book sinyali yoksa bileşen ağırlık dışı kalır.
     """
     factors = {f["key"]: f for f in scores["factors"]}
 
-    # Order book kalitesi — merged signal (text + badge + class)
     ob_signal = str(data.get("ORDERBOOK_SIGNAL", "") or "")
-    ob_badge  = str(data.get("ORDERBOOK_SIGNAL_BADGE", "") or "")
-    ob_class  = str(data.get("ORDERBOOK_SIGNAL_CLASS", "") or "")
-    merged    = " ".join([ob_signal.lower(), ob_badge.lower(), ob_class.lower()])
+    ob_badge = str(data.get("ORDERBOOK_SIGNAL_BADGE", "") or "")
+    ob_class = str(data.get("ORDERBOOK_SIGNAL_CLASS", "") or "")
+    merged = " ".join([ob_signal.lower(), ob_badge.lower(), ob_class.lower()]).strip()
 
-    has_long_hint  = any(t in merged for t in ("support", "destek", "buy", "long", "signal-long"))
+    has_long_hint = any(t in merged for t in ("support", "destek", "buy", "long", "signal-long"))
     has_short_hint = any(t in merged for t in ("resistance", "direnc", "sell", "short", "signal-short"))
-    has_neutral    = any(t in merged for t in ("mixed", "neutral", "karisik", "watch", "range"))
+    has_neutral = any(t in merged for t in ("mixed", "neutral", "karisik", "watch", "range"))
 
-    if has_long_hint and not has_short_hint:
-        ob_score = 76
-        ob_bias  = "LONG"
+    ob_score: int | None
+    if not merged or (_is_placeholder(ob_signal) and not ob_badge and not ob_class):
+        ob_score, ob_bias = None, "NEUTRAL"
+    elif has_long_hint and not has_short_hint:
+        ob_score, ob_bias = 62, "LONG"
     elif has_short_hint and not has_long_hint:
-        ob_score = 76
-        ob_bias  = "SHORT"
+        ob_score, ob_bias = 62, "SHORT"
     elif has_neutral:
-        ob_score = 52
-        ob_bias  = "NEUTRAL"
+        ob_score, ob_bias = 52, "NEUTRAL"
     else:
-        ob_score = 55
-        ob_bias  = "NEUTRAL"
+        ob_score, ob_bias = 55, "NEUTRAL"
 
-    # Momentum kalitesi — direction-aware fiyat-akış uyumu
-    btc_change = parse_number(data.get("BTC_C")) or 0.0
-    taker      = parse_number(data.get("Taker")) or 1.0
-    etf_flow   = parse_number(data.get("ETF_FLOW_TOTAL")) or 0.0
+    btc_change = _num(data, "BTC_C")
+    taker = _num(data, "Taker")
+    etf_flow = _etf_flow_value(data)
 
-    if abs(btc_change) < 0.35:
-        momentum_score = 52
-        momentum_bias  = "NEUTRAL"
+    momentum_score: int | None
+    if btc_change is None:
+        momentum_score, momentum_bias = None, "NEUTRAL"
+    elif abs(btc_change) < 0.35:
+        momentum_score, momentum_bias = 52, "NEUTRAL"
     else:
-        direction      = 1 if btc_change > 0 else -1
-        momentum_bias  = "LONG" if direction > 0 else "SHORT"
-        taker_aligned  = taker >= 1.02 if direction > 0 else taker <= 0.98
-        flow_aligned   = etf_flow >= 0 if direction > 0 else etf_flow <= 0
-        strong_move    = abs(btc_change) >= 2.5
+        direction = 1 if btc_change > 0 else -1
+        momentum_bias = "LONG" if direction > 0 else "SHORT"
+        taker_aligned = None if taker is None else (taker >= 1.02 if direction > 0 else taker <= 0.98)
+        flow_aligned = None if etf_flow is None else (etf_flow > 0 if direction > 0 else etf_flow < 0)
+        strong_move = abs(btc_change) >= 2.5
 
-        momentum_score = 40
-        momentum_score += 24 if taker_aligned else -8
-        momentum_score += 18 if flow_aligned else -10
-        if strong_move and taker_aligned:
-            momentum_score += 8
-        if abs(btc_change) >= 4 and not taker_aligned:
-            momentum_score -= 8
-        momentum_score = clamp_score(max(18, min(88, momentum_score)))
+        if taker_aligned is None and flow_aligned is None:
+            momentum_score = None
+        else:
+            momentum_score = 40
+            if taker_aligned is not None:
+                momentum_score += 24 if taker_aligned else -8
+            if flow_aligned is not None:
+                momentum_score += 18 if flow_aligned else -10
+            if strong_move and taker_aligned:
+                momentum_score += 8
+            if abs(btc_change) >= 4 and taker_aligned is False:
+                momentum_score -= 8
+            momentum_score = clamp_score(max(18, min(88, momentum_score)))
 
-    vol_score = factors["volatility"]["score"]
-    pos_score = factors["positioning"]["score"]
+    vol_factor = factors["volatility"]
+    pos_factor = factors["positioning"]
+    vol_score = vol_factor["score"] if vol_factor.get("available", True) else None
+    pos_score = pos_factor["score"] if pos_factor.get("available", True) else None
 
-    base = ob_score * 0.30 + momentum_score * 0.25 + vol_score * 0.25 + pos_score * 0.20
-    ews  = clamp_score(base)
+    weighted = _weighted_mean([(ob_score, 0.30), (momentum_score, 0.25), (vol_score, 0.25), (pos_score, 0.20)])
+    ews = 50 if weighted is None else weighted
 
     components = [
-        {"key": "orderbook",   "label": "Order Book",       "score": ob_score,       "weight": 30},
-        {"key": "momentum",    "label": "Momentum",         "score": momentum_score,  "weight": 25},
-        {"key": "volatility",  "label": "Vol Regime",       "score": vol_score,       "weight": 25},
-        {"key": "positioning", "label": "Positioning Room", "score": pos_score,       "weight": 20},
+        {
+            "key": "orderbook",
+            "label": "Order Book",
+            "score": _or_neutral(ob_score),
+            "weight": 30,
+            "available": ob_score is not None,
+        },
+        {
+            "key": "momentum",
+            "label": "Momentum",
+            "score": _or_neutral(momentum_score),
+            "weight": 25,
+            "available": momentum_score is not None,
+        },
+        {
+            "key": "volatility",
+            "label": "Vol Regime",
+            "score": vol_factor["score"],
+            "weight": 25,
+            "available": vol_score is not None,
+        },
+        {
+            "key": "positioning",
+            "label": "Positioning Room",
+            "score": pos_factor["score"],
+            "weight": 20,
+            "available": pos_score is not None,
+        },
     ]
-
-    strongest = max(components, key=lambda c: c["score"])
-    weakest   = min(components, key=lambda c: c["score"])
+    ranked = [c for c in components if c["available"]] or components
+    strongest = max(ranked, key=lambda c: c["score"])
+    weakest = min(ranked, key=lambda c: c["score"])
 
     if ews >= 62:
         label, color = "Pencere Açık", "positive"
@@ -1569,156 +1993,186 @@ def _build_ews(data: dict, scores: dict) -> dict:
     else:
         label, color = "Pencere Kapalı", "negative"
 
-    # Bias: ob + momentum yönü
     if ob_bias == "LONG" and momentum_bias == "LONG":
         ews_bias = "LONG"
     elif ob_bias == "SHORT" and momentum_bias == "SHORT":
         ews_bias = "SHORT"
-    elif ob_bias == "LONG" and btc_change > 0:
+    elif ob_bias == "LONG" and btc_change is not None and btc_change > 0:
         ews_bias = "LONG"
     else:
         ews_bias = "NEUTRAL"
 
-    sup = data.get("Sup_Wall", "-")
-    res = data.get("Res_Wall", "-")
-
     return {
-        "score":      ews,
-        "label":      label,
-        "color":      color,
+        "score": ews,
+        "label": label,
+        "color": color,
         "components": components,
-        "strongest":  strongest["label"],
-        "weakest":    weakest["label"],
-        "support":    sup,
-        "resistance": res,
-        "ob_signal":  ob_signal or "-",
-        "bias":       ews_bias,
+        "strongest": strongest["label"],
+        "weakest": weakest["label"],
+        "support": data.get("Sup_Wall", "-"),
+        "resistance": data.get("Res_Wall", "-"),
+        "ob_signal": ob_signal or "-",
+        "bias": ews_bias,
     }
 
 
-def _build_verdict(mqs: dict, ews: dict, scores: dict) -> dict:
+def _verdict_triggers(mqs_s: int, ews_s: int, frag_s: int, overall: int) -> tuple[bool, bool, list[dict]]:
+    """Karar eşiklerini değerlendirir; explainability bu listeyi aynen kullanır (SA-06)."""
+    hard = VERDICT_HARD_NO
+    go = VERDICT_GO
+    triggers: list[dict] = []
+    if mqs_s < hard["mqs_below"]:
+        triggers.append({"code": "MQS_HARD_NO", "value": mqs_s, "threshold": f"<{hard['mqs_below']}"})
+    if ews_s < hard["ews_below"]:
+        triggers.append({"code": "EWS_HARD_NO", "value": ews_s, "threshold": f"<{hard['ews_below']}"})
+    if frag_s >= hard["fragility_at_or_above"]:
+        triggers.append(
+            {"code": "FRAGILITY_HARD_NO", "value": frag_s, "threshold": f">={hard['fragility_at_or_above']}"}
+        )
+    if overall < hard["overall_below"]:
+        triggers.append({"code": "OVERALL_HARD_NO", "value": overall, "threshold": f"<{hard['overall_below']}"})
+    hard_no = bool(triggers)
+
+    strong_yes = (
+        mqs_s >= go["mqs_at_or_above"]
+        and ews_s >= go["ews_at_or_above"]
+        and frag_s < go["fragility_below"]
+        and overall >= go["overall_at_or_above"]
+    )
+    if mqs_s >= go["mqs_at_or_above"] and ews_s >= go["ews_at_or_above"]:
+        triggers.append(
+            {
+                "code": "GO_GATE_OPEN",
+                "value": f"MQS {mqs_s} / EWS {ews_s}",
+                "threshold": f"{go['mqs_at_or_above']}/{go['ews_at_or_above']}",
+            }
+        )
+    return hard_no, strong_yes, triggers
+
+
+def _build_verdict(mqs: dict, ews: dict, scores: dict, risk_on_off: dict | None = None) -> dict:
     """
-    EVET / DİKKAT / HAYIR kararını retir.
-    
-    EVET:    MQS >= 60 VE EWS >= 58 VE fragility < 58 VE overall >= 55
-    DİKKAT: Yukarıdakilerin bazıları sağlanıyor ama hepsi değil
+    EVET / DİKKAT / HAYIR / VERİ YETERSİZ kararını üretir. Eşikler: domain/thresholds.py
+
+    EVET:    MQS >= 60 VE EWS >= 58 VE fragility < 58 VE overall >= 55 VE Global sinyal RISK OFF değil
+    DİKKAT:  Yukarıdakilerin bazıları sağlanıyor ama hepsi değil (veya RISK OFF kapısı devrede)
     HAYIR:   MQS < 45 VEYA EWS < 34 VEYA fragility >= 72 VEYA overall < 30
+    VERİ YETERSİZ (UNAVAILABLE): Rejim skoru veri kapsamı yetersizliği nedeniyle kullanılamıyor.
+
+    SA-20: Pozisyon boyutu önerisi verilmez; skorlar kalibre edilmemiş sezgisel kurallardır.
     """
-    mqs_s  = mqs["score"]
-    ews_s  = ews["score"]
+    mqs_s = mqs["score"]
+    ews_s = ews["score"]
     frag_s = scores["fragility"]["score"]
     overall = scores["overall"]
-    
-    # HAYIR koşulları
-    hard_no = (
-        mqs_s < 45 or
-        ews_s < 34 or
-        frag_s >= 72 or
-        overall < 30
-    )
-    
-    # EVET koşulları
-    strong_yes = (
-        mqs_s >= 60 and
-        ews_s >= 58 and
-        frag_s < 58 and
-        overall >= 55
-    )
-    
-    # DİKKAT koşulları — ikisi arasında kalan alan
-    # hard_no değil ve strong_yes değilse otomatik DİKKAT devreye girer
-    # Ek kontrol: en az biri 45+ olmalı
-    if hard_no:
-        verdict = "HAYIR"
-        verdict_en = "NO TRADE"
-        color = "negative"
+    global_signal = (risk_on_off or {}).get("global_signal")
+
+    hard_no, strong_yes, triggers = _verdict_triggers(mqs_s, ews_s, frag_s, overall)
+    risk_off_gate = False
+
+    if not scores.get("available", True):
+        verdict, verdict_en, color = "VERİ YETERSİZ", "UNAVAILABLE", "warning"
+        summary = "Yeterli veri yok: kanıt yokluğu nötr kanıt değildir. Karar üretilmedi."
+        action = "Veri kaynakları düzelene kadar bu panele dayanarak karar verme."
+        triggers = [
+            {
+                "code": "DATA_UNAVAILABLE",
+                "value": ", ".join(scores.get("unavailable_factors", [])) or "-",
+                "threshold": f"<= {MAX_UNAVAILABLE_FACTORS} unavailable factor",
+            }
+        ]
+    elif hard_no:
+        verdict, verdict_en, color = "HAYIR", "NO TRADE", "negative"
         summary = "Piyasa ortamı veya işlem penceresi yeni pozisyon için elverişli değil. Kenarda dur, teyit bekle."
-        size_guidance = "0%"
-        action = "Kenarda kal. Mevcut pozisyonları koru, yeni açma."
+        action = "Kenarda kal; yeni pozisyon için teyit bekle."
+    elif strong_yes and global_signal == "RISK OFF":
+        # SA-05: Yapısal rejim olumlu olsa da günlük cross-asset risk-off varken GO verilmez.
+        risk_off_gate = True
+        verdict, verdict_en, color = "DİKKAT", "SELECTIVE", "warning"
+        summary = (
+            "Yapısal rejim olumlu ancak günlük Global Risk-On/Off RISK OFF; iki sinyal ayrışıyor. "
+            "GO kararı seçiciye düşürüldü."
+        )
+        action = "Yalnızca en güçlü teyitlerde hareket et; günlük risk-off baskısını izle."
+        triggers.append({"code": "RISK_OFF_GATE", "value": global_signal, "threshold": "global_signal != RISK OFF"})
     elif strong_yes:
-        verdict = "EVET"
-        verdict_en = "GO"
-        color = "positive"
-        summary = "Piyasa kalitesi ve işlem penceresi uyumlu. Teyitli setup'larda pozisyon alınabilir."
-        # Boyut nerisi: overall ve MQS'e gre
-        if overall >= 70 and mqs_s >= 70:
-            size_guidance = "Tam boyut"
-        else:
-            size_guidance = "Seçici / yarı boyut"
-        action = "Teyitli setup'larda pozisyon alınabilir. Boyut: " + size_guidance
+        verdict, verdict_en, color = "EVET", "GO", "positive"
+        summary = "Piyasa kalitesi ve işlem penceresi uyumlu. Teyitli setup'lar değerlendirilebilir."
+        action = "Teyitli setup'lar değerlendirilebilir; risk yönetimi kendi kurallarına göre."
     else:
-        verdict = "DİKKAT"
-        verdict_en = "SELECTIVE"
-        color = "warning"
-        summary = "Karma sinyal. Sadece en yüksek kaliteli setup'larda, küçük boyutle işlem yapılabilir."
-        size_guidance = "Küçük boyut / seçici"
-        action = "Yalnızca en güçlü teyitlerde, küçük boyutla işlem. Agresif pozisyon alma."
-    
-    # Hangi koşul kararı belirliyor?
+        verdict, verdict_en, color = "DİKKAT", "SELECTIVE", "warning"
+        summary = "Karma sinyal. Sadece en yüksek kaliteli setup'lar değerlendirilebilir."
+        action = "Yalnızca en güçlü teyitlerde hareket et; agresif olma."
+
     decisive_factors = []
-    if mqs_s < 45:
-        decisive_factors.append(f"MQS d?k ({mqs_s}/100)")
+    if not scores.get("available", True):
+        decisive_factors.append("Veri kapsamı yetersiz")
+    if mqs_s < VERDICT_HARD_NO["mqs_below"]:
+        decisive_factors.append(f"MQS düşük ({mqs_s}/100)")
     if ews_s < 45:
-        decisive_factors.append(f"EWS d?k ({ews_s}/100)")
-    if frag_s >= 58:
+        decisive_factors.append(f"EWS düşük ({ews_s}/100)")
+    if frag_s >= VERDICT_GO["fragility_below"]:
         decisive_factors.append(f"Fragility yüksek ({frag_s}/100)")
-    if mqs_s >= 60:
+    if risk_off_gate:
+        decisive_factors.append("Global Risk-Off kapısı")
+    if mqs_s >= VERDICT_GO["mqs_at_or_above"]:
         decisive_factors.append(f"MQS destekleyici ({mqs_s}/100)")
-    if ews_s >= 58:
+    if ews_s >= VERDICT_GO["ews_at_or_above"]:
         decisive_factors.append(f"EWS pencere açık ({ews_s}/100)")
-    
+
     return {
-        "verdict":         verdict,
-        "verdict_en":      verdict_en,
-        "color":           color,
-        "summary":         summary,
-        "action":          action,
-        "size_guidance":   size_guidance,
+        "verdict": verdict,
+        "verdict_en": verdict_en,
+        "color": color,
+        "summary": summary,
+        "action": action,
+        # SA-20: Kalibre edilmemiş skorlardan pozisyon boyutu türetilmez.
+        "size_guidance": "Boyut önerisi yok (kalibre edilmemiş sezgisel karar)",
+        "calibration_note": UNCALIBRATED_NOTE,
         "decisive_factors": decisive_factors[:3],
-        "mqs_score":       mqs_s,
-        "ews_score":       ews_s,
-        "frag_score":      frag_s,
-        "overall":         overall,
+        "triggers": triggers,
+        "risk_off_gate": risk_off_gate,
+        "global_signal": global_signal,
+        "mqs_score": mqs_s,
+        "ews_score": ews_s,
+        "frag_score": frag_s,
+        "overall": overall,
     }
 
 
-def build_decision_verdict(data: dict, scores: dict) -> dict:
+def build_decision_verdict(data: dict, scores: dict, risk_on_off: dict | None = None) -> dict:
     """
     Ana giriş noktası. analytics payload'a eklenir.
     Döner:
-      verdict  — EVET / DİKKAT / HAYIR karar?
-      mqs      — Market Quality Score detay?
-      ews      — Execution Window Score detay?
+      verdict  — EVET / DİKKAT / HAYIR / VERİ YETERSİZ kararı
+      mqs      — Market Quality Score detayı
+      ews      — Execution Window Score detayı
     """
-    mqs     = _build_mqs(scores)
-    ews     = _build_ews(data, scores)
-    verdict = _build_verdict(mqs, ews, scores)
+    mqs = _build_mqs(scores)
+    ews = _build_ews(data, scores)
+    verdict = _build_verdict(mqs, ews, scores, risk_on_off=risk_on_off)
     return {
         "verdict": verdict,
-        "mqs":     mqs,
-        "ews":     ews,
+        "mqs": mqs,
+        "ews": ews,
     }
 
 
-# ??? RISK ON/OFF INDICATOR ????????????????????????????????????????????????????
+# ── RISK ON/OFF INDICATOR ──────────────────────────────────────────────────────
 #
 # 4 bölgesel blok + makro stres katmanı:
-#   ASIA     — Nikkei, HSI  (ağırlık %18)
-#   EUROPE   — DAX, FTSE    (ağırlık %16)
-#   US       — SP500, NASDAQ (ağırlık %18)
-#   CRYPTO   — BTC, ETH     (ağırlık %18)
+#   ASIA     — Nikkei, HSI, Shanghai (ağırlık %18)
+#   EUROPE   — DAX, FTSE             (ağırlık %16)
+#   US       — SP500, NASDAQ         (ağırlık %18)
+#   CRYPTO   — BTC, ETH              (ağırlık %18)
 #   MACRO STRESS — DXY, VIX, US10Y, OIL, GOLD (ağırlık %30)
 #
-# Her bölge iin:
-#   - Bileşik skor (ağırlıklı değişim ortalaması)
-#   - Breadth (ka tanesi pozitif)
-#   - Agreement (breadth / toplam, %)
-#   - Sinyal: RISK ON / NEUTRAL / RISK OFF
+# SA-10: Her varlığın günlük değişimi kendi tipik oynaklığıyla z-skora çevrilir
+#        (domain/thresholds.DAILY_CHANGE_SIGMA_PCT) ve s = 50 + 50·tanh(z/2) ile 0-100'e taşınır.
+#        Eksik varlıklar ağırlık dışı kalır (nötr 50 olarak sayılmaz); kapsam ayrıca raporlanır.
+# SA-19: Güven hesabında "uyum" artık yön bağımsızdır: max(pozitif, negatif) / toplam.
 #
-# Global skor: bölge skorlarının ağırlıklı ortalaması
-# Sync Q:    bölgeler arası uyum (agreement)
-# Agree Q:   tüm varlıklar iinde pozitif olanların oranı
-#
+
 
 def _confidence_tier(score: float) -> str:
     if score >= 75:
@@ -1745,11 +2199,12 @@ def _side_bias_from_state(global_score: float, transmission_score: float) -> str
 
 
 def _playbook_for_side(side_bias: str) -> str:
+    # SA-20: Boyut yüzdeleri ("25% max size") kaldırıldı; geriye dönük test edilmemiş sezgisel kural.
     if side_bias == "LONG":
-        return "long bias · 25% max size · breakout entry, no chasing"
+        return "long bias · breakout entry, no chasing · uncalibrated heuristic"
     if side_bias == "SHORT":
-        return "short bias · 25% max size · breakdown entry, no chasing"
-    return "neutral bias · 15% max size · selective mean-reversion only"
+        return "short bias · breakdown entry, no chasing · uncalibrated heuristic"
+    return "neutral bias · selective mean-reversion only · uncalibrated heuristic"
 
 
 def _build_risk_decomposition(
@@ -1763,6 +2218,8 @@ def _build_risk_decomposition(
     agree_q: float,
     coverage_ratio: float,
 ) -> dict:
+    """Bileşen sapmaları (skor − 50)/10. SA-51: Bu alanlar bir toplam ayrıştırması değildir."""
+
     def _delta(score_like: float) -> float:
         return round((score_like - 50.0) / 10.0, 2)
 
@@ -1770,6 +2227,7 @@ def _build_risk_decomposition(
     live_prelim = (sync_q * 0.45) + (agree_q * 0.35) + ((coverage_ratio * 100.0) * 0.20)
 
     return {
+        "note": "Component deviations from neutral; not additive.",
         "strict": {
             "mkt": _delta(market_core_score),
             "stress": _delta(stress_score),
@@ -1796,6 +2254,7 @@ def _build_ai_analysis(
     drivers: list,
     drags: list,
 ) -> dict:
+    """SA-51: Bu metin yapay zekâ çıktısı değil, deterministik bir şablondur (source alanı)."""
     top_driver = drivers[0] if drivers else None
     top_drag = drags[0] if drags else None
     top_driver_text = f"{top_driver['label']} ({top_driver.get('impact', 0):+0.2f})" if top_driver else "N/A"
@@ -1804,9 +2263,11 @@ def _build_ai_analysis(
     if global_signal == "RISK ON":
         implication = "Risk-on confirms; keep entries selective and protect against late chase."
     elif global_signal == "RISK OFF":
-        implication = "Risk-off pressure is dominant; defensive sizing remains preferable."
+        implication = "Risk-off pressure is dominant; defensive posture remains preferable."
+    elif global_signal == "UNKNOWN":
+        implication = "Insufficient cross-asset coverage; no directional read."
     else:
-        implication = "Mixed tape; prioritize confirmed setups and smaller tactical size."
+        implication = "Mixed tape; prioritize confirmed setups."
 
     text = (
         f"Top driver: {top_driver_text}. "
@@ -1816,6 +2277,7 @@ def _build_ai_analysis(
     )
 
     return {
+        "source": "deterministic_template",
         "top_driver": top_driver_text,
         "top_drag": top_drag_text,
         "implication": implication,
@@ -1824,41 +2286,58 @@ def _build_ai_analysis(
 
 
 def _pct(value) -> float | None:
-    """'%1.23' veya '1.23%' veya '1.23' ? float veya None"""
-    v = parse_number(value)
-    return v
+    """'%1.23' veya '1.23%' veya '1.23' → float veya None (NaN/inf → None)."""
+    return _finite(parse_number(value))
 
 
-def _weighted_change_score(changes: list[float | None], weights: list[float]) -> float:
-    """Ağırlıklı değişim ortalaması → normalize edilmiş 0-100 skor.
-    Eksik veri nötr (50) olarak katkı sağlar — bu sayede eksik asset skoru 50'ye çeker."""
-    total_w = sum(weights)
-    if total_w == 0:
-        return 50.0
+def _scaled_change_score(change: float | None, key: str) -> float | None:
+    """SA-10: z = c / σ_günlük; s = 50 + 50·tanh(z/2)."""
+    if change is None:
+        return None
+    sigma = DAILY_CHANGE_SIGMA_PCT.get(key, DEFAULT_DAILY_CHANGE_SIGMA_PCT)
+    z = change / sigma if sigma > 0 else 0.0
+    return 50.0 + 50.0 * math.tanh(z / 2.0)
+
+
+def _weighted_change_score(changes: list[float | None], weights: list[float], keys: list[str]) -> float | None:
+    """Volatiliteye göre ölçeklenmiş ağırlıklı skor; eksik varlıklar ağırlık dışı (None: hiç veri yok)."""
     total_s = 0.0
-    for c, w in zip(changes, weights):
-        if c is None:
-            total_s += 50.0 * w  # eksik veri → nötr katkısı
-        else:
-            # +/-5% aralığını 0-100'e normalize et
-            normalized = max(0.0, min(100.0, (c + 5.0) / 10.0 * 100.0))
-            total_s += normalized * w
+    total_w = 0.0
+    for change, weight, key in zip(changes, weights, keys):
+        scaled = _scaled_change_score(change, key)
+        if scaled is None:
+            continue
+        total_s += scaled * weight
+        total_w += weight
+    if total_w <= 0:
+        return None
     return total_s / total_w
 
 
 def _breadth(changes: list[float | None]) -> tuple[int, int]:
-    """(pozitif_sayısı, toplam_geerli_sayısı)"""
+    """(pozitif_sayısı, toplam_geçerli_sayısı)"""
     valid = [c for c in changes if c is not None]
-    pos   = sum(1 for c in valid if c > 0)
+    pos = sum(1 for c in valid if c > 0)
     return pos, len(valid)
 
 
 def _region_signal(score: float, breadth_pct: float, coverage_total: int = 1) -> str:
     if coverage_total == 0:
         return "UNKNOWN"
-    if score >= 60 and breadth_pct >= 60:
+    if score >= REGION_RISK_ON_AT_OR_ABOVE and breadth_pct >= 60:
         return "RISK ON"
-    if score <= 40 or breadth_pct <= 35:
+    if score <= REGION_RISK_OFF_AT_OR_BELOW or breadth_pct <= 35:
+        return "RISK OFF"
+    return "NEUTRAL"
+
+
+def _score_signal(score: float | None) -> str:
+    """Formül #5: Macro stress sinyali doğrudan skor eşiğinden (RISK ON erişilebilir)."""
+    if score is None:
+        return "UNKNOWN"
+    if score >= REGION_RISK_ON_AT_OR_ABOVE:
+        return "RISK ON"
+    if score <= REGION_RISK_OFF_AT_OR_BELOW:
         return "RISK OFF"
     return "NEUTRAL"
 
@@ -1877,252 +2356,286 @@ def _coverage_quality(coverage_score: int) -> str:
 
 def _build_region(
     name: str,
-    assets: list[tuple[str, str, float]],   # (label, change_key, weight)
+    assets: list[tuple[str, str, float]],  # (label, change_key, weight)
     data: dict,
     region_weight: float,
+    estimated_keys: set[str] | None = None,
 ) -> dict:
+    estimated_keys = estimated_keys or set()
     changes = [_pct(data.get(ck)) for _, ck, _ in assets]
     weights = [w for _, _, w in assets]
+    keys = [ck for _, ck, _ in assets]
     pos, total = _breadth(changes)
-    brd_pct        = (pos / total * 100) if total else 0.0
+    neg = sum(1 for c in changes if c is not None and c < 0)
+    brd_pct = (pos / total * 100) if total else 0.0
+    agreement_pct = (max(pos, neg) / total * 100) if total else 0.0
     coverage_ratio = total / len(assets) if assets else 0.0
-    score          = _weighted_change_score(changes, weights)
-    signal         = _region_signal(score, brd_pct, coverage_total=total)
+    score_raw = _weighted_change_score(changes, weights, keys)
+    score = score_raw if score_raw is not None else 50.0
+    signal = _region_signal(score, brd_pct, coverage_total=total)
 
-    # Değişim değerlerini gösterim için formatla
     asset_rows = []
     for (lbl, ck, _), chg in zip(assets, changes):
-        asset_rows.append({
-            "label":     lbl,
-            "key":       ck,
-            "change":    f"{chg:+.2f}%" if chg is not None else "-",
-            "value":     chg,
-            "pos":       chg is not None and chg > 0,
-            "risk_sign": 1,
-        })
+        asset_rows.append(
+            {
+                "label": lbl,
+                "key": ck,
+                "change": f"{chg:+.2f}%" if chg is not None else "-",
+                "value": chg,
+                "pos": chg is not None and chg > 0,
+                "risk_sign": 1,
+                "estimated": ck in estimated_keys,
+            }
+        )
 
     coverage_score_val = clamp_score(coverage_ratio * 100)
     warnings: list[str] = []
     if coverage_ratio < 0.67:
         warnings.append(f"{name} coverage is low ({total}/{len(assets)}); signal reliability is reduced.")
+    for key in estimated_keys:
+        warnings.append(f"{name}: {key} is an estimated proxy, not an observation.")
 
     return {
-        "name":           name,
-        "score":          round(score, 1),
-        "weight":         region_weight,
-        "signal":         signal,
-        "color":          _region_color(signal),
-        "breadth_pos":    pos,
-        "breadth_total":  total,
-        "breadth_pct":    round(brd_pct, 0),
-        "agree_pct":      round(brd_pct, 0),
-        "assets":         asset_rows,
-        "coverage":       f"{total}/{len(assets)}",
+        "name": name,
+        "score": round(score, 1),
+        "weight": region_weight,
+        "signal": signal,
+        "color": _region_color(signal),
+        "breadth_pos": pos,
+        "breadth_total": total,
+        "breadth_pct": round(brd_pct, 0),
+        # SA-19: agree_pct artık yön bağımsız uyum (max(pozitif, negatif) / toplam).
+        "agree_pct": round(agreement_pct, 0),
+        "assets": asset_rows,
+        "coverage": f"{total}/{len(assets)}",
         "coverage_score": coverage_score_val,
-        "warnings":       warnings,
+        "warnings": warnings,
     }
+
 
 def _build_macro_stress_block(data: dict) -> dict:
     """
-    DXY, VIX, US10Y ? stres gstergeleri (yüksek = risk-off sinyali ? ters evrilir)
-    OIL, GOLD ? karışıkk sinyal (her ikisi de izlenir)
+    DXY, VIX, US10Y → stres göstergeleri (yükseliş = risk-off → ters çevrilir)
+    OIL, GOLD → birlikte yükselirse risk-off ağırlıklı, birlikte düşerse risk-on ağırlıklı
     """
-    dxy_c   = _pct(data.get("DXY_C"))
-    vix_c   = _pct(data.get("VIX_C"))
+    dxy_c = _pct(data.get("DXY_C"))
+    vix_c = _pct(data.get("VIX_C"))
     us10y_c = _pct(data.get("US10Y_C"))
-    oil_c   = _pct(data.get("OIL_C"))
-    gold_c  = _pct(data.get("GOLD_C"))
+    oil_c = _pct(data.get("OIL_C"))
+    gold_c = _pct(data.get("GOLD_C"))
 
-    # Stres bileşenleri: DXY? VIX? US10Y? = risk-off ? ters normalize
-    stress_changes  = [dxy_c, vix_c, us10y_c]
-    stress_weights  = [0.25, 0.30, 0.20]
-    stress_score_raw = _weighted_change_score(stress_changes, stress_weights)
-    # Ters evir: yüksek stres = d?k risk-on skoru
-    stress_score = 100.0 - stress_score_raw
+    stress_raw = _weighted_change_score([dxy_c, vix_c, us10y_c], [0.25, 0.30, 0.20], ["DXY_C", "VIX_C", "US10Y_C"])
+    stress_score = (100.0 - stress_raw) if stress_raw is not None else None
 
-    # Emtia (OIL? + GOLD? birlikte ? risk-off, ayrı ayrı karma sinyal)
-    commodity_score = 50.0
+    commodity_score = None
     if oil_c is not None and gold_c is not None:
         if oil_c > 0 and gold_c > 0:
-            commodity_score = 35.0  # her ikisi yukarı ? risk-off ağırlıklı
+            commodity_score = 35.0
         elif oil_c > 0 and gold_c < 0:
             commodity_score = 55.0
         elif oil_c < 0 and gold_c < 0:
-            commodity_score = 65.0  # her ikisi aşağı ? risk-on ağırlıklı
+            commodity_score = 65.0
         else:
             commodity_score = 50.0
 
-    final_score = stress_score * 0.75 + commodity_score * 0.25
+    parts = [(stress_score, 0.75), (commodity_score, 0.25)]
+    valid = [(s, w) for s, w in parts if s is not None]
+    final_score = sum(s * w for s, w in valid) / sum(w for _, w in valid) if valid else None
+
+    def _row(label, key, value):
+        return {
+            "label": label,
+            "key": key,
+            "change": f"{value:+.2f}%" if value is not None else "-",
+            "value": value,
+            "pos": value is not None and value < 0,
+            "risk_sign": -1,
+        }
 
     assets = [
-        {"label": "DXY",   "key": "DXY_C",   "change": f"{dxy_c:+.2f}%"   if dxy_c   is not None else "-", "value": dxy_c,   "pos": dxy_c   is not None and dxy_c   < 0,  "risk_sign": -1},  # DXY d?? risk-on
-        {"label": "VIX",   "key": "VIX_C",   "change": f"{vix_c:+.2f}%"   if vix_c   is not None else "-", "value": vix_c,   "pos": vix_c   is not None and vix_c   < 0,  "risk_sign": -1},  # VIX d?? risk-on
-        {"label": "US10Y", "key": "US10Y_C", "change": f"{us10y_c:+.2f}%" if us10y_c is not None else "-", "value": us10y_c, "pos": us10y_c is not None and us10y_c < 0, "risk_sign": -1},  # yield d?? risk-on
-        {"label": "OIL",   "key": "OIL_C",   "change": f"{oil_c:+.2f}%"   if oil_c   is not None else "-", "value": oil_c,   "pos": oil_c   is not None and oil_c   < 0,  "risk_sign": -1},  # petrol d?? risk-on
-        {"label": "GOLD",  "key": "GOLD_C",  "change": f"{gold_c:+.2f}%"  if gold_c  is not None else "-", "value": gold_c,  "pos": gold_c  is not None and gold_c  < 0,  "risk_sign": -1},  # alt?n d?? risk-on
+        _row("DXY", "DXY_C", dxy_c),
+        _row("VIX", "VIX_C", vix_c),
+        _row("US10Y", "US10Y_C", us10y_c),
+        _row("OIL", "OIL_C", oil_c),
+        _row("GOLD", "GOLD_C", gold_c),
     ]
 
-    signal = _region_signal(final_score, 50.0)
+    signal = _score_signal(final_score)
+    coverage_count = sum(1 for v in [dxy_c, vix_c, us10y_c, oil_c, gold_c] if v is not None)
     return {
-        "name":    "MACRO STRESS",
-        "score":   round(final_score, 1),
-        "weight":  0.30,
-        "signal":  signal,
-        "color":   _region_color(signal),
-        "assets":  assets,
-        "dxy":     f"{dxy_c:+.2f}%"   if dxy_c   is not None else "-",
-        "vix":     f"{vix_c:+.2f}%"   if vix_c   is not None else "-",
-        "us10y":   f"{us10y_c:+.2f}%" if us10y_c is not None else "-",
-        "oil":     f"{oil_c:+.2f}%"   if oil_c   is not None else "-",
-        "gold":    f"{gold_c:+.2f}%"  if gold_c  is not None else "-",
-        "coverage": f"{sum(1 for v in [dxy_c,vix_c,us10y_c,oil_c,gold_c] if v is not None)}/5",
+        "name": "MACRO STRESS",
+        "score": round(final_score, 1) if final_score is not None else 50.0,
+        "available": final_score is not None,
+        "weight": 0.30,
+        "signal": signal,
+        "color": _region_color(signal),
+        "assets": assets,
+        "dxy": f"{dxy_c:+.2f}%" if dxy_c is not None else "-",
+        "vix": f"{vix_c:+.2f}%" if vix_c is not None else "-",
+        "us10y": f"{us10y_c:+.2f}%" if us10y_c is not None else "-",
+        "oil": f"{oil_c:+.2f}%" if oil_c is not None else "-",
+        "gold": f"{gold_c:+.2f}%" if gold_c is not None else "-",
+        "coverage": f"{coverage_count}/5",
+        "scaling": "volatility-scaled z (static daily sigma)",
     }
 
 
 def build_risk_on_off(data: dict) -> dict:
     """
-    Global Risk On/Off gstergesi.
-    Tüm bölgelerin ağırlıklı kompozit skoru.
-    
+    Global Risk On/Off göstergesi — bölgelerin ve makro stresin ağırlıklı kompoziti.
+
     Döner:
-      global_score   — 0-100 composite
-      global_signal  — RISK ON / NEUTRAL / RISK OFF
-      strict_score   — sadece yüksek gven bölgelerinden
+      global_score   — 0-100 composite (yalnızca verisi olan bloklarla)
+      global_signal  — RISK ON / NEUTRAL / RISK OFF / UNKNOWN
+      strict_score   — yalnızca TAM kapsamlı bölgelerden (SA-52)
       live_score     — tüm mevcut veriden
-      sync_q         — bölgeler arası uyum skoru (0-100)
-      agree_q        — tüm varlıklar iinde pozitif % (0-100)
+      sync_q         — bölgeler arası sinyal uyumu (0-100)
+      agree_q        — tüm varlıklarda yön uyumu: max(pozitif, negatif) / toplam (0-100)
+      positive_q     — tüm varlıklarda risk-on yönlü varlık oranı (0-100)
       regions        — 4 bölgesel blok
       macro_stress   — makro stres katmanı
-      drivers        — en g—l 2 src
-      drags          — en g—l 2 frenleme
+      drivers/drags  — en güçlü 3 sürücü / fren
       coverage       — kaç/toplam varlık verisi geldi
     """
-    # ?? Bölgeler ??????????????????????????????????????????????????????????????
-    asia = _build_region("ASIA", [
-        ("N225",  "NIKKEI_C", 0.40),
-        ("HSI",   "HSI_C",    0.35),
-        ("SHCOMP", "SHCOMP_C", 0.25),
-    ], data, region_weight=0.18)
+    asia = _build_region(
+        "ASIA",
+        [
+            ("N225", "NIKKEI_C", 0.40),
+            ("HSI", "HSI_C", 0.35),
+            ("SHCOMP", "SHCOMP_C", 0.25),
+        ],
+        data,
+        region_weight=0.18,
+    )
 
-    europe = _build_region("EUROPE", [
-        ("DAX",  "DAX_C",  0.50),
-        ("FTSE", "FTSE_C", 0.50),
-    ], data, region_weight=0.16)
+    europe = _build_region(
+        "EUROPE",
+        [
+            ("DAX", "DAX_C", 0.50),
+            ("FTSE", "FTSE_C", 0.50),
+        ],
+        data,
+        region_weight=0.16,
+    )
 
-    us = _build_region("US FUTURES", [
-        ("SP500",  "SP500_C",  0.50),
-        ("NASDAQ", "NASDAQ_C", 0.50),
-    ], data, region_weight=0.18)
+    us = _build_region(
+        "US FUTURES",
+        [
+            ("SP500", "SP500_C", 0.50),
+            ("NASDAQ", "NASDAQ_C", 0.50),
+        ],
+        data,
+        region_weight=0.18,
+    )
 
-    # BTC ve ETH değişimleri
     btc_c = _pct(data.get("BTC_C"))
     eth_c_raw = data.get("ETH_C")
     eth_c_real = _pct(eth_c_raw) if eth_c_raw and eth_c_raw not in ("", "-", None) else None
-    # ETH yoksa BTC proxy ile bölge coverage'ını koru (BULGU-08: sadece region için, transmission için değil)
-    eth_c_for_region = eth_c_real if eth_c_real is not None else (btc_c * 0.9 if btc_c is not None else None)
-
-    # CRYPTO region için ETH proxy'yi data'ya enjekte et (orijinal data'yı bozmadan)
+    # ETH yoksa BTC proxy ile bölge kapsamı korunur; proxy satırı "estimated" olarak işaretlenir ve uyarı üretir.
     crypto_data = dict(data)
-    if eth_c_for_region is not None and eth_c_real is None:
-        crypto_data["ETH_C"] = str(eth_c_for_region)
+    estimated: set[str] = set()
+    if eth_c_real is None and btc_c is not None:
+        crypto_data["ETH_C"] = str(btc_c * 0.9)
+        estimated.add("ETH_C")
 
-    crypto = _build_region("CRYPTO", [
-        ("BTC", "BTC_C",  0.55),
-        ("ETH", "ETH_C",  0.45),
-    ], crypto_data, region_weight=0.18)
+    crypto = _build_region(
+        "CRYPTO",
+        [
+            ("BTC", "BTC_C", 0.55),
+            ("ETH", "ETH_C", 0.45),
+        ],
+        crypto_data,
+        region_weight=0.18,
+        estimated_keys=estimated,
+    )
 
     macro_stress = _build_macro_stress_block(data)
 
-    # ?? Global skor ???????????????????????????????????????????????????????????
     regions = [asia, europe, us, crypto]
-    # Bölgelere zenginleştirme alanları ekle (validation için gerekli)
     for region in regions:
-        cov_score = int(region.get("coverage_score", 50))
-        conf_score = clamp_score((cov_score * 0.60) + (region.get("agree_pct", 50) * 0.40))
-        region["weight_pct"]      = int(round(region["weight"] * 100))
+        cov_score = int(region.get("coverage_score", 0))
+        conf_score = (
+            clamp_score((cov_score * 0.60) + (region.get("agree_pct", 0) * 0.40)) if region["breadth_total"] else 0
+        )
+        region["weight_pct"] = int(round(region["weight"] * 100))
         region["coverage_quality"] = _coverage_quality(cov_score)
         region["confidence_score"] = conf_score
-        region["confidence_tier"]  = _confidence_tier(conf_score)
+        region["confidence_tier"] = _confidence_tier(conf_score)
 
-    global_score_raw = sum(
-        r["score"] * r["weight"] for r in regions
-    ) + macro_stress["score"] * macro_stress["weight"]
+    # Yalnızca verisi olan bloklar ağırlıklı ortalamaya girer.
+    blocks = [(r["score"], r["weight"]) for r in regions if r["breadth_total"] > 0]
+    if macro_stress["available"]:
+        blocks.append((macro_stress["score"], macro_stress["weight"]))
+    total_weight = sum(w for _, w in blocks)
+    global_available = total_weight > 0
+    global_score = clamp_score(sum(s * w for s, w in blocks) / total_weight) if global_available else 50
 
-    total_weight = sum(r["weight"] for r in regions) + macro_stress["weight"]
-    global_score = clamp_score(global_score_raw / total_weight) if total_weight else 50
-
-    # Strict score: sadece tam coverage olan bölgeler
-    strict_regions = [r for r in regions if r["breadth_total"] >= 2]
-    if strict_regions:
+    # SA-52: Strict yalnızca TAM kapsamlı bölgeleri kullanır.
+    strict_regions = [r for r in regions if r["coverage_score"] >= 95]
+    if strict_regions and macro_stress["available"]:
         strict_raw = sum(r["score"] * r["weight"] for r in strict_regions)
-        strict_w   = sum(r["weight"] for r in strict_regions)
+        strict_w = sum(r["weight"] for r in strict_regions)
         strict_score = clamp_score((strict_raw / strict_w) * 0.7 + macro_stress["score"] * 0.3)
+    elif strict_regions:
+        strict_score = clamp_score(
+            sum(r["score"] * r["weight"] for r in strict_regions) / sum(r["weight"] for r in strict_regions)
+        )
     else:
         strict_score = global_score
 
-    # ?? Sync Q: bölgeler arası uyum ??????????????????????????????????????????
-    # Bölge sinyalleri ne kadar birbirine benziyor?
+    known_regions = [r for r in regions if r["signal"] != "UNKNOWN"]
     signals = [r["signal"] for r in regions]
-    risk_on_count  = signals.count("RISK ON")
+    risk_on_count = signals.count("RISK ON")
     risk_off_count = signals.count("RISK OFF")
-    neutral_count  = signals.count("NEUTRAL")
-    dominant       = max(risk_on_count, risk_off_count, neutral_count)
-    sync_q         = clamp_score(dominant / len(signals) * 100)
+    neutral_count = signals.count("NEUTRAL")
+    dominant = max(risk_on_count, risk_off_count, neutral_count)
+    # Bilinmeyen bölgeler uyumu düşürür (tek bölgeyle %100 "uyum" yanıltıcı olurdu).
+    sync_q = clamp_score(dominant / len(signals) * 100) if known_regions else 0
 
-    # ?? Agree Q: tüm varlıklarda pozitif % ???????????????????????????????????
     all_assets = []
     for r in regions:
         all_assets.extend(r["assets"])
     all_assets.extend(macro_stress["assets"])
-    total_assets   = len([a for a in all_assets if a["value"] is not None])
-    positive_assets = len([a for a in all_assets if a["pos"] and a["value"] is not None])
-    agree_q = clamp_score((positive_assets / total_assets * 100) if total_assets else 50)
+    observed_assets = [a for a in all_assets if a["value"] is not None]
+    total_assets = len(observed_assets)
+    positive_assets = sum(1 for a in observed_assets if a["pos"])
+    negative_assets = sum(1 for a in observed_assets if a["value"] != 0 and not a["pos"])
+    positive_q = clamp_score((positive_assets / total_assets * 100) if total_assets else 0)
+    agree_q = clamp_score((max(positive_assets, negative_assets) / total_assets * 100) if total_assets else 0)
 
-    # ?? Global sinyal ?????????????????????????????????????????????????????????
-    if global_score >= 60 and sync_q >= 55:
-        global_signal = "RISK ON"
-        global_color  = "positive"
+    if not global_available:
+        global_signal, global_color = "UNKNOWN", "warning"
+    elif global_score >= 60 and sync_q >= 55:
+        global_signal, global_color = "RISK ON", "positive"
     elif global_score <= 40 or (risk_off_count >= 2 and global_score < 50):
-        global_signal = "RISK OFF"
-        global_color  = "negative"
+        global_signal, global_color = "RISK OFF", "negative"
     else:
-        global_signal = "NEUTRAL"
-        global_color  = "warning"
+        global_signal, global_color = "NEUTRAL", "warning"
 
-    # Strict signal
     if strict_score >= 62:
-        strict_signal = "RISK ON"
-        strict_color  = "positive"
+        strict_signal, strict_color = "RISK ON", "positive"
     elif strict_score <= 38:
-        strict_signal = "RISK OFF"
-        strict_color  = "negative"
+        strict_signal, strict_color = "RISK OFF", "negative"
     else:
-        strict_signal = "NEUTRAL"
-        strict_color  = "warning"
+        strict_signal, strict_color = "NEUTRAL", "warning"
 
-    # ?? Srcler ve frenleme ?????????????????????????????????????????????????
-    # nce raw asset hareketlerini risk_sign ile de?erlendir
     scored_assets_raw = []
     for a in all_assets:
-        if a["value"] is None:
+        if a["value"] is None or a.get("estimated"):
             continue
-        risk_sign = a.get("risk_sign", 1)
-        risk_delta = a["value"] * risk_sign
+        risk_delta = a["value"] * a.get("risk_sign", 1)
         scored_assets_raw.append({"label": a["label"], "change": a["change"], "risk_delta": risk_delta})
 
-    # Cross-asset ratio sinyallerini ekle: BTC/NQ, BTC/GOLD (ETH/BTC sadece gerçek ETH verisiyle)
-    btc_c_d  = _pct(data.get("BTC_C"))
-    eth_c_d_raw = data.get("ETH_C")
-    eth_c_d  = _pct(eth_c_d_raw) if eth_c_d_raw and eth_c_d_raw not in ("", "-", None) else None  # proxy yok
-    nq_c_d   = _pct(data.get("NASDAQ_C"))
-    gold_c_d = _pct(data.get("GOLD_C"))
+    nq_c = _pct(data.get("NASDAQ_C"))
+    gold_c = _pct(data.get("GOLD_C"))
     _scale = 3.0
-    for lbl, left, right in [("ETH/BTC", eth_c_d, btc_c_d), ("BTC/NQ", btc_c_d, nq_c_d), ("BTC/GOLD", btc_c_d, gold_c_d)]:
+    for lbl, left, right in [("ETH/BTC", eth_c_real, btc_c), ("BTC/NQ", btc_c, nq_c), ("BTC/GOLD", btc_c, gold_c)]:
         if left is not None and right is not None:
             sp = left - right
             scored_assets_raw.append({"label": lbl, "change": f"{sp:+.2f}pp", "risk_delta": sp / _scale})
 
     max_abs = max((abs(a["risk_delta"]) for a in scored_assets_raw), default=1.0)
+
     def _dpay(a: dict) -> dict:
         mag = abs(a["risk_delta"])
         return {
@@ -2131,38 +2644,58 @@ def build_risk_on_off(data: dict) -> dict:
             "impact": round(a["risk_delta"], 2),
             "bar_pct": max(20, min(100, int(round(20 + 80 * mag / max_abs)) if max_abs > 0 else 20)),
         }
-    drivers = [_dpay(a) for a in sorted((x for x in scored_assets_raw if x["risk_delta"] > 0), key=lambda x: x["risk_delta"], reverse=True)[:3]]
-    drags   = [_dpay(a) for a in sorted((x for x in scored_assets_raw if x["risk_delta"] < 0), key=lambda x: x["risk_delta"])[:3]]
 
-    # ?? Cross-asset transmission ????????????????????????????????????????????
+    drivers = [
+        _dpay(a)
+        for a in sorted(
+            (x for x in scored_assets_raw if x["risk_delta"] > 0), key=lambda x: x["risk_delta"], reverse=True
+        )[:3]
+    ]
+    drags = [
+        _dpay(a)
+        for a in sorted((x for x in scored_assets_raw if x["risk_delta"] < 0), key=lambda x: x["risk_delta"])[:3]
+    ]
+
     def _pair_item_d(pair, left, right, low=-3.0, high=3.0):
         if left is None or right is None:
             return None
         spread = left - right
         score = max(0, min(100, int((spread - low) / (high - low) * 100)))
         signal = "POSITIVE" if spread >= 0.60 else "NEGATIVE" if spread <= -0.60 else "NEUTRAL"
-        return {"pair": pair, "spread": round(spread,2), "display": f"{spread:+.2f}", "score": score, "signal": signal, "contribution": round((score-50)/10,2)}
-    btc_cx = _pct(data.get("BTC_C"))
-    eth_raw_cx = data.get("ETH_C")
-    # BULGU-08: ETH yokken proxy kullanma, ETH/BTC pair'i tamamen atla
-    eth_cx = _pct(eth_raw_cx) if eth_raw_cx and eth_raw_cx not in ("", "-", None) else None
-    nq_cx  = _pct(data.get("NASDAQ_C"))
-    gold_cx = _pct(data.get("GOLD_C"))
-    tx_items = [x for x in [
-        _pair_item_d("ETH/BTC", eth_cx, btc_cx),
-        _pair_item_d("BTC/NQ",  btc_cx, nq_cx),
-        _pair_item_d("BTC/GOLD", btc_cx, gold_cx),
-    ] if x is not None]
+        return {
+            "pair": pair,
+            "spread": round(spread, 2),
+            "display": f"{spread:+.2f}",
+            "score": score,
+            "signal": signal,
+            "contribution": round((score - 50) / 10, 2),
+        }
+
+    tx_items = [
+        x
+        for x in [
+            _pair_item_d("ETH/BTC", eth_c_real, btc_c),  # proxy ETH asla kullanılmaz
+            _pair_item_d("BTC/NQ", btc_c, nq_c),
+            _pair_item_d("BTC/GOLD", btc_c, gold_c),
+        ]
+        if x is not None
+    ]
     tx_score = max(0, min(100, int(sum(i["score"] for i in tx_items) / len(tx_items)))) if tx_items else 50
-    tx_signal = "RISK ON" if tx_score >= 56 else "RISK OFF" if tx_score <= 44 else "NEUTRAL"
+    tx_signal = (
+        ("RISK ON" if tx_score >= 56 else "RISK OFF" if tx_score <= 44 else "NEUTRAL") if tx_items else "UNKNOWN"
+    )
     cross_asset_transmission = {"score": tx_score, "signal": tx_signal, "items": tx_items}
 
-    # BULGU-02: eksik alanları hesapla (phase, side_bias, playbook, confidence_tier, decomposition, ai_analysis)
-    region_weight_sum = sum(r["weight"] for r in regions) or 1.0
-    market_core_score = clamp_score(sum(r["score"] * r["weight"] for r in regions) / region_weight_sum)
+    observed_regions = [r for r in regions if r["breadth_total"] > 0]
+    region_weight_sum = sum(r["weight"] for r in observed_regions)
+    market_core_score = (
+        clamp_score(sum(r["score"] * r["weight"] for r in observed_regions) / region_weight_sum)
+        if region_weight_sum
+        else 50
+    )
     transmission_score = tx_score
-    phase = _phase_from_score(global_score)
-    side_bias = _side_bias_from_state(global_score, transmission_score)
+    phase = _phase_from_score(global_score) if global_available else "UNKNOWN"
+    side_bias = _side_bias_from_state(global_score, transmission_score) if global_available else "NEUTRAL"
     playbook = _playbook_for_side(side_bias)
     total_assets_count = len(all_assets)
     coverage_ratio = (total_assets / total_assets_count) if total_assets_count else 0.0
@@ -2190,28 +2723,31 @@ def build_risk_on_off(data: dict) -> dict:
     coverage = f"{total_assets}/{len(all_assets)}"
 
     return {
-        "global_score":   global_score,
-        "global_signal":  global_signal,
-        "global_color":   global_color,
-        "strict_score":   strict_score,
-        "strict_signal":  strict_signal,
-        "strict_color":   strict_color,
-        "live_score":     global_score,
-        "sync_q":         sync_q,
-        "agree_q":        agree_q,
-        "regions":        regions,
-        "macro_stress":   macro_stress,
-        "drivers":        drivers,
-        "drags":          drags,
-        "coverage":       coverage,
-        "risk_on_count":  risk_on_count,
-        "neutral_count":  neutral_count,
+        "global_score": global_score,
+        "global_signal": global_signal,
+        "global_color": global_color,
+        "strict_score": strict_score,
+        "strict_signal": strict_signal,
+        "strict_color": strict_color,
+        "live_score": global_score,
+        "sync_q": sync_q,
+        "agree_q": agree_q,
+        "positive_q": positive_q,
+        "regions": regions,
+        "macro_stress": macro_stress,
+        "drivers": drivers,
+        "drags": drags,
+        "coverage": coverage,
+        "risk_on_count": risk_on_count,
+        "neutral_count": neutral_count,
         "risk_off_count": risk_off_count,
-        "phase":          phase,
-        "side_bias":      side_bias,
-        "playbook":       playbook,
+        "phase": phase,
+        "side_bias": side_bias,
+        "playbook": playbook,
+        "confidence_score": confidence_score,
         "confidence_tier": confidence_tier_val,
-        "decomposition":  decomposition,
+        "decomposition": decomposition,
         "cross_asset_transmission": cross_asset_transmission,
-        "ai_analysis":    ai_analysis,
+        "ai_analysis": ai_analysis,
+        "calibration_note": UNCALIBRATED_NOTE,
     }

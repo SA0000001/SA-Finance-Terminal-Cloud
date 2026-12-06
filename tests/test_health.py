@@ -104,7 +104,9 @@ def test_build_health_summary_maps_known_market_cap_parse_error_to_fallback_copy
 
     summary = build_health_summary(health_state)
 
-    assert summary["rows"][0]["Hata"] == "TradingView market cap metni parse edilemedi; CoinGecko fallback kullaniliyor."
+    assert (
+        summary["rows"][0]["Hata"] == "TradingView market cap metni parse edilemedi; CoinGecko fallback kullaniliyor."
+    )
 
 
 def test_build_health_summary_flattens_html_markup_fragments_to_plain_text():
@@ -129,7 +131,9 @@ def test_build_health_summary_flattens_html_markup_fragments_to_plain_text():
 
     summary = build_health_summary(health_state)
 
-    assert summary["rows"][0]["Hata"] == "TradingView market cap metni parse edilemedi; CoinGecko fallback kullaniliyor."
+    assert (
+        summary["rows"][0]["Hata"] == "TradingView market cap metni parse edilemedi; CoinGecko fallback kullaniliyor."
+    )
 
 
 def test_normalize_health_display_text_handles_nested_values():
@@ -144,4 +148,6 @@ def test_normalize_health_display_text_handles_nested_values():
 def test_normalize_health_cell_returns_plain_text_for_html_fragments():
     value = '<div class="health-issue-error">TradingView market cap metni parse edilemedi; CoinGecko fallback kullaniliyor.</div>'
 
-    assert normalize_health_cell(value) == "TradingView market cap metni parse edilemedi; CoinGecko fallback kullaniliyor."
+    assert (
+        normalize_health_cell(value) == "TradingView market cap metni parse edilemedi; CoinGecko fallback kullaniliyor."
+    )
