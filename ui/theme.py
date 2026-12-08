@@ -1107,7 +1107,8 @@ header[data-testid="stHeader"] {
     grid-template-columns: minmax(0,1fr) minmax(100px,0.78fr) minmax(76px,0.54fr);
 }
 
-.dc-grid-head span:last-child { text-align: right; }
+/* Değer ve % başlıkları, altlarındaki sağa hizalı değerlerle aynı hizada durur. */
+.dc-grid-head span:not(:first-child) { text-align: right; }
 
 .dc-rows { display: grid; }
 

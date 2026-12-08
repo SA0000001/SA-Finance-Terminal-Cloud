@@ -228,7 +228,7 @@ def build_data_table_card_html(
         )
 
     if show_delta:
-        head = "<div class='dc-grid-head dc-grid-head-delta'><span>Metrik</span><span>Deger</span><span>%</span></div>"
+        head = "<div class='dc-grid-head dc-grid-head-delta'><span>Metrik</span><span>Değer</span><span>%</span></div>"
         body = "".join(
             f"<div class='dc-row dc-row-delta'>"
             f"<div class='dc-key'>{esc(row[0])}{_context_html(row[0])}</div>"
@@ -240,7 +240,7 @@ def build_data_table_card_html(
         )
         caption_html += f"<div class='dc-caption dc-legend'>{esc(RISK_COLOR_LEGEND)}</div>"
     else:
-        head = "<div class='dc-grid-head'><span>Metrik</span><span>Deger</span></div>"
+        head = "<div class='dc-grid-head'><span>Metrik</span><span>Değer</span></div>"
         body = "".join(
             f"<div class='dc-row'>"
             f"<div class='dc-key'>{esc(label)}{_context_html(label)}</div>"

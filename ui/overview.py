@@ -170,12 +170,25 @@ def sparkline_svg(values, width: int = 600, height: int = 40) -> str:
         )
         for seg in segments
     )
+    # Boşluk: iki gerçek nokta arasında soluk, kesikli köprü. Ara güne değer yazılmaz (P1); yalnızca
+    # şeridin kopuk görünmemesi ve eksikliğin açıkça okunması için.
+    bridges = "".join(
+        f"<line x1='{a[-1].split(',')[0]}' y1='{a[-1].split(',')[1]}' x2='{b[0].split(',')[0]}' "
+        f"y2='{b[0].split(',')[1]}' stroke='var(--text-muted)' stroke-opacity='0.45' stroke-width='1' "
+        "stroke-dasharray='3 4'/>"
+        for a, b in zip(segments, segments[1:])
+    )
+    first_index, last_index = present[0][0], present[-1][0]
+    missing_days = [day for i, (day, v) in enumerate(points) if v is None and first_index < i < last_index and day]
+    missing_txt = f"Eksik gün: {', '.join(missing_days)}" if missing_days else ""
     first_v, last_v = present[0][2], present[-1][2]
     coverage = f"{len(present)}/{len(points)} gün"
-    label = " · ".join(part for part in (f"Rejim skoru, {coverage}", f"{first_v} → {last_v}", last_txt) if part)
+    label = " · ".join(
+        part for part in (f"Rejim skoru, {coverage}", f"{first_v} → {last_v}", last_txt, missing_txt) if part
+    )
     return (
         f"<svg class='ov-spark' viewBox='0 0 {width} {height}' preserveAspectRatio='none' role='img' "
-        f"aria-label='Rejim skoru, {coverage}'>{shapes}</svg>"
+        f"aria-label='Rejim skoru, {coverage}'>{bridges}{shapes}</svg>"
         f"<div class='ov-spark-label'>{escape(label)}</div>"
     )
 

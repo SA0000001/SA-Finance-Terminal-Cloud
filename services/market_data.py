@@ -335,6 +335,31 @@ def _load_tv_group(
         recorder.failure(source, "; ".join(failures) or "No TV data", latency)
 
 
+def _load_tv_with_fallback(
+    target: dict,
+    recorder: HealthRecorder,
+    tv_source: str,
+    tv_keys: list[str],
+    fallback_source: str,
+    fallback_map: dict[str, object],
+    *,
+    period: str,
+    value_template: str,
+) -> None:
+    """TradingView grubu; yalnızca gelmeyen semboller yFinance yedeğinden istenir.
+
+    Birincil tam geldiyse yedek hiç çağrılmaz (boş sembol listesiyle sahte FAIL kaydı oluşmaz, P4).
+    """
+    _load_tv_group(target, recorder, tv_source, tv_keys, value_template=value_template)
+    # Not: endeks/emtia haritalarında TradingView'de olmayan semboller (DOW, FTSE, VIX, WHEAT) de var;
+    # onlar her zaman eksik olduğundan bu yoldan gelir.
+    missing = {key: sym for key, sym in fallback_map.items() if target.get(key, PLACEHOLDER) == PLACEHOLDER}
+    if missing:
+        _load_yfinance_change_group(
+            target, recorder, fallback_source, missing, period=period, value_template=value_template
+        )
+
+
 def _cache_data_headless_safe(*cache_args, **cache_kwargs):
     def decorator(func):
         if getattr(st_runtime, "exists", lambda: False)():
@@ -1224,6 +1249,18 @@ def fetch_live_market_cap_segments():
     # Kısmi başarı: TOTAL en kritik key — o geldiyse kalanları placeholder'la göster,
     # hata olarak işaretleme. Böylece tek bir sembol timeout'u tüm paneli kırmaz.
     latency = _latency_ms(tradingview_started_at)
+    fetched_caps = set(tradingview_parsed)
+    # Aynı kaynaktan (TradingView) dominansla türetim: TOTAL2 ≡ TOTAL × (1 − BTC.D),
+    # TOTAL3 ≡ TOTAL × (1 − BTC.D − ETH.D). Tanım aynı (P5); başka kaynağın dominansıyla karıştırılmaz.
+    if "TOTAL" in tradingview_parsed:
+        btc_d, eth_d = dom_parsed.get("BTC_D"), dom_parsed.get("ETH_D")
+        if "TOTAL2" not in tradingview_parsed and btc_d is not None:
+            tradingview_parsed["TOTAL2"] = tradingview_parsed["TOTAL"] * (1 - btc_d / 100)
+            LOGGER.warning("TOTAL2 TradingView'dan gelmedi; TOTAL × (1 − BTC.D) ile hesaplandı.")
+        if "TOTAL3" not in tradingview_parsed and btc_d is not None and eth_d is not None:
+            tradingview_parsed["TOTAL3"] = tradingview_parsed["TOTAL"] * (1 - (btc_d + eth_d) / 100)
+            LOGGER.warning("TOTAL3 TradingView'dan gelmedi; TOTAL + BTC.D + ETH.D ile hesaplandı.")
+    tv_core_complete = all(sym in tradingview_parsed for sym in ("TOTAL", "TOTAL2", "TOTAL3"))
     _cap_key_map = {
         "TOTAL": ("TOTAL_CAP", "TOTAL_CAP_NUM"),
         "TOTAL2": ("TOTAL2_CAP", "TOTAL2_CAP_NUM"),
@@ -1238,16 +1275,7 @@ def fetch_live_market_cap_segments():
     if "TOTAL" in tradingview_parsed:
         result["TOTAL_CAP_SOURCE"] = "TradingView"
 
-        # TOTAL3 parse edilemedi ama TOTAL + dominance varsa hesapla
-        if "TOTAL3" not in tradingview_parsed and result["TOTAL_CAP_NUM"] is not None:
-            btc_d = dom_parsed.get("BTC_D")
-            eth_d = dom_parsed.get("ETH_D")
-            if btc_d is not None and eth_d is not None:
-                total3_num = result["TOTAL_CAP_NUM"] * (1 - (btc_d + eth_d) / 100)
-                result["TOTAL3_CAP"] = format_market_cap_short(total3_num)
-                result["TOTAL3_CAP_NUM"] = total3_num
-                LOGGER.warning("TOTAL3 TradingView'dan gelmedi; TOTAL + BTC.D + ETH.D ile hesaplandi.")
-
+    if tv_core_complete:
         # ── Dominance fallback: TradingView scrape parse basarisizsa CoinGecko'dan al ──
         # TradingView cap verileri geldi ama BTC.D / ETH.D parse edilemedi.
         # CoinGecko market_cap_percentage TW metodolojisine Coinpaprika'dan cok daha yakin.
@@ -1268,11 +1296,11 @@ def fetch_live_market_cap_segments():
             except Exception as exc:
                 LOGGER.warning("CoinGecko dominance fallback hatasi: %s", exc)
 
-        if len(tradingview_parsed) == len(cap_symbols):
+        if fetched_caps == set(cap_symbols):
             health.success("TradingView Market Cap", latency, stale_after_seconds=300)
         else:
-            # Kismi: TOTAL geldi ama bazi semboller eksik
-            missing = [s for s in cap_symbols if s not in tradingview_parsed]
+            # Kismi: TOTAL geldi ama bazi semboller eksik (türetilenler de eksik sayılır, P4)
+            missing = [s for s in cap_symbols if s not in fetched_caps]
             # SA-40: Kısmi başarı "success" değil "partial" olarak kaydedilir.
             health.partial(
                 "TradingView Market Cap",
@@ -1284,12 +1312,24 @@ def fetch_live_market_cap_segments():
         result["_health"] = health.export()
         return result
 
-    health.failure(
-        "TradingView Market Cap",
-        "; ".join(tradingview_failures) or "TradingView market cap fetch failed",
-        latency,
-        stale_after_seconds=300,
-    )
+    if "TOTAL" in tradingview_parsed:
+        # TOTAL geldi ama TOTAL2/TOTAL3 türetilemedi: kısmi. Dört değer tutarlı olsun diye
+        # aynı tanımlı yedek yol (CoinGecko) denenir; o da düşerse TradingView TOTAL'i kalır.
+        missing = [s for s in cap_symbols if s not in fetched_caps]
+        health.partial(
+            "TradingView Market Cap",
+            f"partial: missing {', '.join(missing)}",
+            latency,
+            stale_after_seconds=300,
+        )
+        LOGGER.warning("TradingView partial fetch - missing: %s; CoinGecko yolu deneniyor", missing)
+    else:
+        health.failure(
+            "TradingView Market Cap",
+            "; ".join(tradingview_failures) or "TradingView market cap fetch failed",
+            latency,
+            stale_after_seconds=300,
+        )
 
     global_response = None
     top10_response = None
@@ -1564,62 +1604,35 @@ def _fetch_market_snapshot():
 
     yfinance_tasks = {
         "etfs": lambda: _load_yfinance_etfs(data, health),
-        "indices": lambda: (
-            _load_tv_group(
-                data,
-                health,
-                "TradingView Indices",
-                ["SP500", "NASDAQ", "DAX", "NIKKEI", "HSI", "SHCOMP", "BIST100"],
-                value_template="{value:,.2f}",
-            )
-            or _load_yfinance_change_group(
-                data,
-                health,
-                "yFinance Indices (fallback)",
-                {k: v for k, v in YF_INDEX_FALLBACK.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER},
-                period="10d",
-                value_template="{value:,.2f}",
-            )
-            if any(data.get(k, PLACEHOLDER) == PLACEHOLDER for k in ["SP500", "NASDAQ", "DAX", "NIKKEI", "HSI"])
-            else None
+        "indices": lambda: _load_tv_with_fallback(
+            data,
+            health,
+            "TradingView Indices",
+            ["SP500", "NASDAQ", "DAX", "NIKKEI", "HSI", "SHCOMP", "BIST100"],
+            "yFinance Indices (fallback)",
+            YF_INDEX_FALLBACK,
+            period="10d",
+            value_template="{value:,.2f}",
         ),
-        "commodities": lambda: (
-            _load_tv_group(
-                data,
-                health,
-                "TradingView Commodities",
-                ["OIL", "GOLD", "SILVER", "NATGAS", "COPPER"],
-                value_template="${value:,.2f}",
-            )
-            or _load_yfinance_change_group(
-                data,
-                health,
-                "yFinance Commodities (fallback)",
-                {k: v for k, v in YF_COMMODITY_FALLBACK.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER},
-                period="5d",
-                value_template="${value:,.2f}",
-            )
-            if any(data.get(k, PLACEHOLDER) == PLACEHOLDER for k in ["OIL", "GOLD", "SILVER"])
-            else None
+        "commodities": lambda: _load_tv_with_fallback(
+            data,
+            health,
+            "TradingView Commodities",
+            ["OIL", "GOLD", "SILVER", "NATGAS", "COPPER"],
+            "yFinance Commodities (fallback)",
+            YF_COMMODITY_FALLBACK,
+            period="5d",
+            value_template="${value:,.2f}",
         ),
-        "fx": lambda: (
-            _load_tv_group(
-                data,
-                health,
-                "TradingView FX",
-                ["DXY", "EURUSD", "GBPUSD", "USDJPY", "USDTRY", "USDCHF", "AUDUSD", "US10Y"],
-                value_template="{value:.4f}",
-            )
-            or _load_yfinance_change_group(
-                data,
-                health,
-                "yFinance FX (fallback)",
-                {k: v for k, v in YF_FX_FALLBACK.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER},
-                period="5d",
-                value_template="{value:.4f}",
-            )
-            if any(data.get(k, PLACEHOLDER) == PLACEHOLDER for k in ["DXY", "EURUSD", "US10Y"])
-            else None
+        "fx": lambda: _load_tv_with_fallback(
+            data,
+            health,
+            "TradingView FX",
+            ["DXY", "EURUSD", "GBPUSD", "USDJPY", "USDTRY", "USDCHF", "AUDUSD", "US10Y"],
+            "yFinance FX (fallback)",
+            YF_FX_FALLBACK,
+            period="5d",
+            value_template="{value:.4f}",
         ),
         "breadth": lambda: _load_yfinance_change_group(
             data,

@@ -146,14 +146,15 @@ def test_regime_history_by_date_with_gaps(tmp_path):
     for day, score in (("2026-12-01", "40"), ("2026-12-02", "45"), ("2026-12-04", "-"), ("2026-12-05", "50")):
         (archive / f"{day}_2245.json").write_text(json.dumps({"regime": {"score": score}}), encoding="utf-8")
     history = reports.load_regime_history(days=7, today=date(2026, 12, 6), reports_dir=tmp_path)
+    # 12-06 kaydı henüz yok: pencere dünde (12-05) biter, bugün eksik gün sayılmaz.
     assert history == [
+        ("2026-11-29", None),
         ("2026-11-30", None),
         ("2026-12-01", 40),
         ("2026-12-02", 45),
         ("2026-12-03", None),
         ("2026-12-04", None),  # skor yok → boşluk, 50'ye benzemez
         ("2026-12-05", 50),
-        ("2026-12-06", None),
     ]
     assert reports.load_regime_history(days=7, today=date(2026, 12, 6), reports_dir=tmp_path / "x") == [
         (d, None) for d, _ in history

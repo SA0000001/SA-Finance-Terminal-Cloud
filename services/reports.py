@@ -216,12 +216,18 @@ def list_archive_reports(*, reports_dir: str | Path | None = None) -> list[dict]
 def load_regime_history(
     days: int = 14, *, today: date | None = None, reports_dir: str | Path | None = None
 ) -> list[tuple[str, int | None]]:
-    """Son ``days`` günün rejim skoru; günde bir nokta, kayıt veya skor yoksa ``None`` (P1)."""
+    """Son ``days`` günün rejim skoru; günde bir nokta, kayıt veya skor yoksa ``None`` (P1).
+
+    Bugünün akşam kaydı henüz yoksa pencere dünde biter: bülten koşmadan bugün "eksik gün" sayılmaz.
+    """
     today = today or datetime.now(ISTANBUL_TZ).date()
+    files = list(_archive_files(resolve_reports_dir(reports_dir)))
+    if today.isoformat() not in {key for key, _ in files}:
+        today = today - timedelta(days=1)
     window = [(today - timedelta(days=offset)).isoformat() for offset in range(days - 1, -1, -1)]
     wanted = set(window)
     scores: dict[str, int | None] = {}
-    for key, path in _archive_files(resolve_reports_dir(reports_dir)):
+    for key, path in files:
         if key not in wanted:
             continue
         data = _read_json(path)
