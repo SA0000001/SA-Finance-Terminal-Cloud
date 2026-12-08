@@ -1,35 +1,35 @@
 {
   "slot": "1630",
-  "scheduled_date": "2026-12-07",
-  "generated_at": "2026-12-08T04:55:18.973034+03:00",
-  "timestamp": "2026-12-08T04:55:18.973034+03:00",
-  "date": "2026-12-07",
-  "time_label": "04:55",
+  "scheduled_date": "2026-12-08",
+  "generated_at": "2026-12-09T02:30:25.909735+03:00",
+  "timestamp": "2026-12-09T02:30:25.909735+03:00",
+  "date": "2026-12-08",
+  "time_label": "02:30",
   "slot_label": "16:30",
   "schema_version": 4,
   "regime": {
-    "overlay": "Neutral / Mixed",
-    "score": "44",
-    "dominant_driver": "Liquidity",
-    "bias": "Savunmaci kal ama likidite iyilesmesini yakindan izle.",
-    "fragility": "Stable",
-    "confidence": "29"
+    "overlay": "Defensive",
+    "score": "35",
+    "dominant_driver": "Volatility",
+    "bias": "Savunmaci durus daha dogru; internaller net sekilde toparlanmadi.",
+    "fragility": "Manageable",
+    "confidence": "19"
   },
   "market": {
-    "btc_price": "$46,789",
-    "btc_change": "-0.69%",
-    "support": "$46,500",
-    "resistance": "$47,300",
-    "etf_flow": "+343.8M $",
-    "funding": "%-0.0009",
+    "btc_price": "$47,326",
+    "btc_change": "0.28%",
+    "support": "$46,300",
+    "resistance": "$48,500",
+    "etf_flow": "-14.1M $",
+    "funding": "%-0.0005",
     "fng": "7 (Extreme Fear)",
     "fng_prev": "6 (Extreme Fear)",
-    "stock_fng": "32 (Fear)"
+    "stock_fng": "31 (Fear)"
   },
   "report": {
-    "terminal_report": "> Otomatik sablon: AI ciktisi alinamadi/eksik geldi; bu bolum yalnizca ham verilerden uretildi.\n\n> Otomatik sablon: AI ciktisi alinamadi/eksik geldi; bu bolum yalnizca ham verilerden uretildi.\n\n### SA Finance Alpha Makro Bülteni Giriş\nGunun ana cercevesinde BTC $46,789 seviyesinde islem gorurken, piyasa resmi tek bir etikete indirgenmek yerine likidite, oynaklik ve katilim uzerinden okunmali. Bu not, makro ortam ile kripto internallerini ayni karar akisinda birlestirir.\n\n### Gunluk Harita ve Ana Cikarim\nGunun ana surucusu Liquidity; zayif halka ise Liquidity. Temel davranis cizgisi Savunmaci kal ama likidite iyilesmesini yakindan izle.. Neden onemli: ana surucu ile zayif halka ayni anda bozulursa gorus hizla kirilganlasir.\n\n### Makro Ortam ve Risk Istahi\nMakro tarafta DXY 104.6620 (%0.01 dususte), ABD 10Y 4.9830 (%0.34 dususte) ve VIX 23.26 (%7.34 artis) birlikte okundugunda: makro sinyaller karisik; risk istahi icin net bir yon yok. SP500 7,222.54 (-1.02%) ve NASDAQ 26,454.18 (-1.64%) hisse tarafinin yonunu gosterirken, DAX 25,799.36 ve NIKKEI 59,623.36 tarafindaki ayrisma global teyidin ne kadar guclu oldugunu belirliyor. Emtia tarafinda altin $3,802.80 (0.48%), gumus $45.60 (1.21%) ve petrol $81.09 (-0.61%) fiyatlamasi; hem enflasyon beklentisi hem de buyume algisi icin ikinci kontrol alani olmaya devam ediyor. Neden onemli: dolar, faiz ve vol ayni anda sertlesirse kriptodaki yapici zemin hizla incelir.\n\n### BTC, Turev ve Order Book Analizi\nBTC $46,789 seviyesinde; son 24 saatte -0.69%, son 7 gunde ise -22.41% performans sergiledi. BTC dominansi %54.20, ETH dominansi %10.06 ile birlikte okundugunda liderligin ne kadar genele yayildigi daha netlesiyor. Turev tarafta OI 33,590.81 BTC, funding %-0.0009, taker 0.804, L/S 1.479, long %%59.7 ve short %%40.3 birlikte okundugunda: L/S orani asiri bolgede; konumlanma tek tarafli. Order book tarafinda destek $46,500, direnc $47,300; birlesik sinyal Ortak destek guclu ve detay Kraken $46,500 | OKX $46,700 | KuCoin $46,800 | Gate.io $46,700. Neden onemli: yuksek OI ile daralan alan, hem squeeze hem de likidasyon zinciri riskini buyutur.\n\n### ETF, Stablecoin ve Altcoinler\nETF tarafinda 07 Dec 2026 tarihli toplam net akim +343.8M $ ve kaynak Farside. Stablecoin tarafinda toplam buyukluk $281.0B, USDT $171.7B, USDC $69.3B, DAI $3.6B; Stable.C.D %16.14, USDT.D %9.87, USDT'nin stablecoin icindeki payi %61.1. Altcoin akiminda 7 gunluk tabloda BTC'ye gore goreli performans: ETH -15.36% (BTC'den guclu, +7.05 puan); SOL -20.04% (BTC'den guclu, +2.37 puan); BNB -20.80% (BTC'den guclu, +1.61 puan); XRP -17.55% (BTC'den guclu, +4.86 puan); ADA -15.76% (BTC'den guclu, +6.65 puan); AVAX -16.78% (BTC'den guclu, +5.63 puan); DOT -22.48% (BTC'ye yakin, -0.07 puan); LINK -21.69% (BTC'den guclu, +0.72 puan). Son 24 saatlik tabloda goreli dagilim: ETH -2.41% (BTC'den zayif, -1.72 puan); SOL -3.95% (BTC'den zayif, -3.26 puan); BNB -3.68% (BTC'den zayif, -2.99 puan); XRP 0.55% (BTC'den guclu, +1.24 puan); ADA -0.94% (BTC'ye yakin, -0.25 puan); AVAX -2.90% (BTC'den zayif, -2.21 puan); DOT 0.42% (BTC'den guclu, +1.11 puan); LINK -3.43% (BTC'den zayif, -2.74 puan). Okuma: spot ETF akisi pozitif ve spot talebi destekliyor. Neden onemli: spot ETF talebi ve stablecoin likiditesi ile altcoinlerin BTC'ye gore dagilimi risk istahinin ne kadar yayildigini gosterir.\n\n### Macro Breadth ve Crypto Breadth\nMakro katilim tarafinda macro breadth 48/100 ile buyuk endekslerin ve proxy ETF'lerin harekete ne kadar genis tabanli katildigini olcuyor. Kripto tarafinda crypto breadth 34/100 ve composite participation 45/100; sermayenin BTC disina yayilip yayilmadigini gosteriyor. Ham oranlara bakildiginda TOTAL2/TOTAL %45.8 | TOTAL3/TOTAL %35.7 | OTHERS/TOTAL %9.9; BTC dominansi %54.20, ETH dominansi %10.06. Neden onemli: fiyat yukselirken katilim daralirsa hareket daha kirilgan ve daha secici hale gelir.\n\n### Ekonomik Takvim ve Olasi Etkiler\nTakvim kaynagi FairEconomy. En yakin yuksek etkili veriler, faiz ve dolar beklentileri uzerinden once DXY/VIX'i, ardindan da BTC oynakligini etkileyebilir. Neden onemli: veri surprizi, spot akim ve turev konumlanmasinin yonunu ayni gun icinde degistirebilir.\n\n### Onemli Haberler ve Piyasa Yorumu\nHaber akisinin ana basligi: Tornado Cash bleeds $44M after Ethereum’s cryptography warning. Burada onemli olan, haberin tek basina pozitif ya da negatif olmasindan cok ETF akisi, stablecoin buyuklugu ve order book teyidiyle birlikte okunmasi. Neden onemli: haber destekli ama akis teyitsiz hareketler daha kisa omurlu olur.\n\n### Long / Short / Bekle ve Kritik Riskler\nLong yalnizca destek bolgesi korunur, ETF akisi zayiflamaz ve funding/OI dengesi daha da tasmazsa anlamli. Short yalnizca Liquidity tarafindaki bozulma derinlesir, VIX/DXY sertlesir ve fiyat destek altina sarkarsa daha temizlesir. Bekle modu ise fiyat kritik seviyeler arasinda sikisiyor, order book teyidi dagiliyor ve invalidate kosullari yakina geliyorsa daha sagliklidir. Kritik riskler: ETF akisinin zayiflamasi, volatilitenin yeniden yukselmesi, BTC dominansinin sert toparlanmasi ve altcoinlerde goreli zayifligin derinlesmesi.\n\n### Kritik Seviyeler, Invalidation ve Bugun Ne Izlenmeli\nDestek $46,500, direnc $47,300. Invalidate: Macro breadth zayiflarsa risk-on tezi sadece mega-cap omuzlarinda kalir. | Crypto breadth 50 altinda kalirsa hareket BTC-odakli ve dar tabanli hale gelir.. Watch next: ETF akisi +343.8M $ ve DXY 104.6620 | Funding %-0.0009 | L/S 1.479 | Taker 0.804 | Macro breadth RSP -0.07% | IWM -0.33% | SPY -1.50%",
-    "x_lead": "Makro Bulten | BTC $46,789, 24s -0.69%. DXY 104.6620, US10Y 4.9830, VIX 23.26; ETF +343.8M $. Destek $46,500, direnc $47,300.",
-    "x_thread": "1/5 Rejim 44/100. Ana cikarim: Liquidity rejimi tasiyor, Liquidity ise en zayif halka.. Bias Savunmaci kal ama likidite iyilesmesini yakindan izle..\n2/5 Makro: SP500 7,222.54 (-1.02%), NASDAQ 26,454.18 (-1.64%), DXY 104.6620, US10Y 4.9830, VIX 23.26.\n3/5 BTC ve turev: BTC $46,789 | 24s -0.69% | 7g -22.41%; funding %-0.0009, OI 33,590.81 BTC, L/S 1.479, Taker 0.804.\n4/5 Flow ve breadth: ETF +343.8M $, Stable.C.D %16.14, USDT.D %9.87; TOTAL2/TOTAL %45.8 | TOTAL3/TOTAL %35.7 | OTHERS/TOTAL %9.9. Altcoinlerin BTC'ye gore 7g dagilimi: ETH -15.36% (BTC'den guclu, +7.05 puan); SOL -20.04% (BTC'den guclu, +2.37 puan); BNB -20.80% (BTC'den guclu, +1.61 puan); XRP -17.55% (BTC'den guclu, +4.86 puan); ADA -15.76% (BTC'den guclu, +6.65 puan); AVAX -16.78% (BTC'den guclu, +5.63 puan); DOT -22.48% (BTC'ye yakin, -0.07 puan); LINK -21.69% (BTC'den guclu, +0.72 puan).\n5/5 Seviyeler: destek $46,500, direnc $47,300. Invalidate: Macro breadth zayiflarsa risk-on tezi sadece mega-cap omuzlarinda kalir."
+    "terminal_report": "> Otomatik sablon: AI ciktisi alinamadi/eksik geldi; bu bolum yalnizca ham verilerden uretildi.\n\n> Otomatik sablon: AI ciktisi alinamadi/eksik geldi; bu bolum yalnizca ham verilerden uretildi.\n\n### SA Finance Alpha Makro Bülteni Giriş\nGunun ana cercevesinde BTC $47,326 seviyesinde islem gorurken, piyasa resmi tek bir etikete indirgenmek yerine likidite, oynaklik ve katilim uzerinden okunmali. Bu not, makro ortam ile kripto internallerini ayni karar akisinda birlestirir.\n\n### Gunluk Harita ve Ana Cikarim\nGunun ana surucusu Volatility; zayif halka ise Liquidity. Temel davranis cizgisi Savunmaci durus daha dogru; internaller net sekilde toparlanmadi.. Neden onemli: ana surucu ile zayif halka ayni anda bozulursa gorus hizla kirilganlasir.\n\n### Makro Ortam ve Risk Istahi\nMakro tarafta DXY 104.7530 (%0.07 artis), ABD 10Y 5.0040 (%0.00 yatay) ve VIX 21.83 (%6.15 dususte) birlikte okundugunda: makro sinyaller karisik; risk istahi icin net bir yon yok. SP500 7,257.08 (0.48%) ve NASDAQ 26,691.38 (0.90%) hisse tarafinin yonunu gosterirken, DAX 25,799.36 ve NIKKEI 60,012.33 tarafindaki ayrisma global teyidin ne kadar guclu oldugunu belirliyor. Emtia tarafinda altin $3,778.20 (-0.50%), gumus $45.06 (0.97%) ve petrol $82.19 (0.74%) fiyatlamasi; hem enflasyon beklentisi hem de buyume algisi icin ikinci kontrol alani olmaya devam ediyor. Neden onemli: dolar, faiz ve vol ayni anda sertlesirse kriptodaki yapici zemin hizla incelir.\n\n### BTC, Turev ve Order Book Analizi\nBTC $47,326 seviyesinde; son 24 saatte 0.28%, son 7 gunde ise -20.68% performans sergiledi. BTC dominansi %54.32, ETH dominansi %9.98 ile birlikte okundugunda liderligin ne kadar genele yayildigi daha netlesiyor. Turev tarafta OI 30,770.69 BTC, funding %-0.0005, taker 1.300, L/S 1.562, long %%61.0 ve short %%39.0 birlikte okundugunda: L/S orani asiri bolgede; konumlanma tek tarafli. Order book tarafinda destek $46,300, direnc $48,500; birlesik sinyal Ortak direnc guclu ve detay Kraken $48,500 | OKX $47,600 | Coinbase $47,900. Neden onemli: yuksek OI ile daralan alan, hem squeeze hem de likidasyon zinciri riskini buyutur.\n\n### ETF, Stablecoin ve Altcoinler\nETF tarafinda 08 Dec 2026 tarihli toplam net akim -14.1M $ ve kaynak Farside. Stablecoin tarafinda toplam buyukluk $282.0B, USDT $172.2B, USDC $69.3B, DAI $3.6B; Stable.C.D %16.10, USDT.D %9.79, USDT'nin stablecoin icindeki payi %61.1. Altcoin akiminda 7 gunluk tabloda BTC'ye gore goreli performans: ETH -13.79% (BTC'den guclu, +6.89 puan); SOL -17.22% (BTC'den guclu, +3.46 puan); BNB -20.90% (BTC'ye yakin, -0.22 puan); XRP -16.45% (BTC'den guclu, +4.23 puan); ADA -13.45% (BTC'den guclu, +7.23 puan); AVAX -12.17% (BTC'den guclu, +8.51 puan); DOT -21.03% (BTC'den zayif, -0.35 puan); LINK -17.80% (BTC'den guclu, +2.88 puan). Son 24 saatlik tabloda goreli dagilim: ETH -0.47% (BTC'den zayif, -0.75 puan); SOL 1.31% (BTC'den guclu, +1.03 puan); BNB -0.61% (BTC'den zayif, -0.89 puan); XRP 0.37% (BTC'ye yakin, +0.09 puan); ADA -0.76% (BTC'den zayif, -1.04 puan); AVAX 1.90% (BTC'den guclu, +1.62 puan); DOT -0.66% (BTC'den zayif, -0.94 puan); LINK -1.75% (BTC'den zayif, -2.03 puan). Okuma: spot ETF akisi negatif; spot talep tarafinda baski var. Neden onemli: spot ETF talebi ve stablecoin likiditesi ile altcoinlerin BTC'ye gore dagilimi risk istahinin ne kadar yayildigini gosterir.\n\n### Macro Breadth ve Crypto Breadth\nMakro katilim tarafinda macro breadth 48/100 ile buyuk endekslerin ve proxy ETF'lerin harekete ne kadar genis tabanli katildigini olcuyor. Kripto tarafinda crypto breadth 38/100 ve composite participation 48/100; sermayenin BTC disina yayilip yayilmadigini gosteriyor. Ham oranlara bakildiginda TOTAL2/TOTAL %45.7 | TOTAL3/TOTAL %35.7 | OTHERS/TOTAL %9.6; BTC dominansi %54.32, ETH dominansi %9.98. Neden onemli: fiyat yukselirken katilim daralirsa hareket daha kirilgan ve daha secici hale gelir.\n\n### Ekonomik Takvim ve Olasi Etkiler\nTakvim kaynagi FairEconomy. En yakin yuksek etkili veriler, faiz ve dolar beklentileri uzerinden once DXY/VIX'i, ardindan da BTC oynakligini etkileyebilir. Neden onemli: veri surprizi, spot akim ve turev konumlanmasinin yonunu ayni gun icinde degistirebilir.\n\n### Onemli Haberler ve Piyasa Yorumu\nHaber akisinin ana basligi: Here’s what happened in crypto today. Burada onemli olan, haberin tek basina pozitif ya da negatif olmasindan cok ETF akisi, stablecoin buyuklugu ve order book teyidiyle birlikte okunmasi. Neden onemli: haber destekli ama akis teyitsiz hareketler daha kisa omurlu olur.\n\n### Long / Short / Bekle ve Kritik Riskler\nLong yalnizca destek bolgesi korunur, ETF akisi zayiflamaz ve funding/OI dengesi daha da tasmazsa anlamli. Short yalnizca Liquidity tarafindaki bozulma derinlesir, VIX/DXY sertlesir ve fiyat destek altina sarkarsa daha temizlesir. Bekle modu ise fiyat kritik seviyeler arasinda sikisiyor, order book teyidi dagiliyor ve invalidate kosullari yakina geliyorsa daha sagliklidir. Kritik riskler: ETF akisinin zayiflamasi, volatilitenin yeniden yukselmesi, BTC dominansinin sert toparlanmasi ve altcoinlerde goreli zayifligin derinlesmesi.\n\n### Kritik Seviyeler, Invalidation ve Bugun Ne Izlenmeli\nDestek $46,300, direnc $48,500. Invalidate: Macro breadth zayiflarsa risk-on tezi sadece mega-cap omuzlarinda kalir. | Crypto breadth 50 altinda kalirsa hareket BTC-odakli ve dar tabanli hale gelir.. Watch next: ETF akisi -14.1M $ ve DXY 104.7530 | Funding %-0.0005 | L/S 1.562 | Taker 1.300 | Macro breadth RSP 0.00% | IWM -0.35% | SPY 0.45%",
+    "x_lead": "Makro Bulten | BTC $47,326, 24s 0.28%. DXY 104.7530, US10Y 5.0040, VIX 21.83; ETF -14.1M $. Destek $46,300, direnc $48,500.",
+    "x_thread": "1/5 Rejim 35/100. Ana cikarim: Volatility rejimi tasiyor, Liquidity ise en zayif halka.. Bias Savunmaci durus daha dogru; internaller net sekilde toparlanmadi..\n2/5 Makro: SP500 7,257.08 (0.48%), NASDAQ 26,691.38 (0.90%), DXY 104.7530, US10Y 5.0040, VIX 21.83.\n3/5 BTC ve turev: BTC $47,326 | 24s 0.28% | 7g -20.68%; funding %-0.0005, OI 30,770.69 BTC, L/S 1.562, Taker 1.300.\n4/5 Flow ve breadth: ETF -14.1M $, Stable.C.D %16.10, USDT.D %9.79; TOTAL2/TOTAL %45.7 | TOTAL3/TOTAL %35.7 | OTHERS/TOTAL %9.6. Altcoinlerin BTC'ye gore 7g dagilimi: ETH -13.79% (BTC'den guclu, +6.89 puan); SOL -17.22% (BTC'den guclu, +3.46 puan); BNB -20.90% (BTC'ye yakin, -0.22 puan); XRP -16.45% (BTC'den guclu, +4.23 puan); ADA -13.45% (BTC'den guclu, +7.23 puan); AVAX -12.17% (BTC'den guclu, +8.51 puan); DOT -21.03% (BTC'den zayif, -0.35 puan); LINK -17.80% (BTC'den guclu, +2.88 puan).\n5/5 Seviyeler: destek $46,300, direnc $48,500. Invalidate: Macro breadth zayiflarsa risk-on tezi sadece mega-cap omuzlarinda kalir."
   },
   "fallback_used": true,
   "fallback_reason": "ai_error",
@@ -41,14 +41,12 @@
   ],
   "validation_warnings": [],
   "data_quality": {
-    "level": "warning",
-    "warning_count": 1,
+    "level": "ok",
+    "warning_count": 0,
     "critical_count": 0,
-    "alert_count": 1,
-    "headline": "Veri kalitesi: 1 uyari.",
-    "warnings": [
-      "Veri gelmeyen kaynaklar (yedek de yok): yFinance FX (fallback)."
-    ],
+    "alert_count": 0,
+    "headline": "Veri kalitesi: uyari yok.",
+    "warnings": [],
     "critical_alerts": [],
     "data_coverage": 100,
     "calibration_note": "Kalibre edilmemiş sezgisel skor; olasılık veya pozisyon boyutu önerisi değildir."
@@ -56,89 +54,97 @@
   "previous_payload": {
     "decision": {
       "verdict": {
-        "verdict": "DİKKAT",
-        "verdict_en": "SELECTIVE",
-        "color": "warning",
-        "summary": "Karma sinyal. Sadece en yüksek kaliteli setup'lar değerlendirilebilir.",
-        "action": "Yalnızca en güçlü teyitlerde hareket et; agresif olma.",
+        "verdict": "HAYIR",
+        "verdict_en": "NO TRADE",
+        "color": "negative",
+        "summary": "Piyasa ortamı veya işlem penceresi yeni pozisyon için elverişli değil. Kenarda dur, teyit bekle.",
+        "action": "Kenarda kal; yeni pozisyon için teyit bekle.",
         "size_guidance": "Boyut önerisi yok (kalibre edilmemiş sezgisel karar)",
         "calibration_note": "Kalibre edilmemiş sezgisel skor; olasılık veya pozisyon boyutu önerisi değildir.",
-        "decisive_factors": [],
-        "triggers": [],
+        "decisive_factors": [
+          "MQS düşük (44/100)"
+        ],
+        "triggers": [
+          {
+            "code": "MQS_HARD_NO",
+            "value": 44,
+            "threshold": "<45"
+          }
+        ],
         "risk_off_gate": false,
-        "global_signal": "RISK OFF",
-        "mqs_score": 48,
+        "global_signal": "NEUTRAL",
+        "mqs_score": 44,
         "ews_score": 57,
-        "frag_score": 30,
-        "overall": 44
+        "frag_score": 48,
+        "overall": 35
       }
     },
     "risk_on_off": {
-      "global_signal": "RISK OFF"
+      "global_signal": "NEUTRAL"
     }
   },
   "model": {
     "model_version": "d4-frozen-2026-12-08",
     "available": true,
-    "overall": 44,
-    "confidence": 29,
-    "overlay": "Neutral / Mixed",
+    "overall": 35,
+    "confidence": 19,
+    "overlay": "Defensive",
     "factors": {
       "liquidity": {
-        "score": 43,
+        "score": 26,
         "available": true,
         "coverage": 1.0
       },
       "volatility": {
-        "score": 53,
+        "score": 66,
         "available": true,
         "coverage": 1.0
       },
       "positioning": {
-        "score": 58,
+        "score": 46,
         "available": true,
         "coverage": 1.0
       },
       "participation": {
-        "score": 45,
+        "score": 48,
         "available": true,
         "coverage": 1.0
       }
     },
-    "fragility": 30,
-    "mqs": 48,
+    "fragility": 48,
+    "mqs": 44,
     "ews": 57,
-    "verdict": "SELECTIVE",
+    "verdict": "NO TRADE",
     "risk_off_gate": false,
     "risk_on_off": {
-      "global_score": 41,
-      "strict_score": 41,
-      "live_score": 41,
-      "global_signal": "RISK OFF"
+      "global_score": 54,
+      "strict_score": 54,
+      "live_score": 54,
+      "global_signal": "NEUTRAL"
     },
     "inputs": {
-      "BTC_P": 46789.0,
-      "BTC_C": -0.69,
-      "BTC_7D": -22.41,
-      "FR": -0.0009,
-      "LS_Ratio": 1.479,
-      "Taker": 0.804,
-      "OI": 33590.81,
-      "VIX": 23.26,
-      "VIX_C": 7.34,
-      "DXY": 104.662,
-      "DXY_C": -0.01,
-      "US10Y": 4.983,
-      "US10Y_C": -0.34,
-      "SP500_C": -1.02,
-      "NASDAQ_C": -1.64,
-      "GOLD_C": 0.48,
-      "ETF_FLOW_TOTAL": 343.8,
-      "USDT_D": 9.87,
-      "STABLE_C_D": 16.14,
-      "Dom": 54.2,
+      "BTC_P": 47326.0,
+      "BTC_C": 0.28,
+      "BTC_7D": -20.68,
+      "FR": -0.0005,
+      "LS_Ratio": 1.562,
+      "Taker": 1.3,
+      "OI": 30770.69,
+      "VIX": 21.83,
+      "VIX_C": -6.15,
+      "DXY": 104.753,
+      "DXY_C": 0.07,
+      "US10Y": 5.004,
+      "US10Y_C": 0.0,
+      "SP500_C": 0.48,
+      "NASDAQ_C": 0.9,
+      "GOLD_C": -0.5,
+      "ETF_FLOW_TOTAL": -14.1,
+      "USDT_D": 9.79,
+      "STABLE_C_D": 16.1,
+      "Dom": 54.32,
       "FNG_NUM": 7.0,
-      "STOCK_FNG_NUM": 32.0
+      "STOCK_FNG_NUM": 31.0
     }
   }
 }
