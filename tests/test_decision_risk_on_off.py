@@ -103,8 +103,11 @@ def test_eth_fallback_keeps_crypto_coverage_controlled_when_eth_change_missing()
     data.pop("ETH_C")
     roo = build_risk_on_off(data)
     crypto_region = _find_region(roo["regions"], "CRYPTO")
-    assert crypto_region["coverage"] == "2/2"
-    assert all(asset["value"] is not None for asset in crypto_region["assets"])
+    # Faz 4 (K9): BTC×0.9 vekili yalnızca "≈ tahmini" gösterilir; kapsama ve skora girmez.
+    assert crypto_region["coverage"] == "1/2"
+    eth = next(asset for asset in crypto_region["assets"] if asset["key"] == "ETH_C")
+    assert eth["estimated"] is True and eth["value"] is not None
+    assert "tahmini" in eth["change"]
 
 
 def test_asia_missing_shcomp_is_excluded_not_counted_as_neutral_and_lowers_confidence():

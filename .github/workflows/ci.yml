@@ -30,10 +30,10 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Ruff
-        run: python -m ruff check domain services tests
+        run: python -m ruff check .
 
       - name: Black
-        run: python -m black --check domain services tests
+        run: python -m black --check .
 
       - name: Pytest
         run: python -m pytest

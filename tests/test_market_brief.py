@@ -11,6 +11,7 @@ def test_build_market_brief_returns_risk_on_and_support_focus():
             "VIX": "18.5",
             "ETF_FLOW_TOTAL": "+150.0M $",
             "ETF_FLOW_DATE": "31 Mar 2026",
+            "_as_of": "2026-04-01T12:00:00+00:00",  # sabit saat: akış taze (Faz 4 tazelik kuralı)
             "LS_Signal": "Long agirlikli",
             "LS_Ratio": "1.20",
             "Taker": "1.05",
@@ -38,6 +39,7 @@ def test_build_market_brief_returns_defensive_bias_when_liquidity_is_risk_off():
             "VIX": "29.0",
             "ETF_FLOW_TOTAL": "-80.0M $",
             "ETF_FLOW_DATE": "31 Mar 2026",
+            "_as_of": "2026-04-01T12:00:00+00:00",
             "LS_Signal": "Short agirlikli",
             "LS_Ratio": "0.85",
             "Taker": "0.92",

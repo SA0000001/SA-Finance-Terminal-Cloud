@@ -1,7 +1,7 @@
 import importlib
 import json
 import shutil
-import uuid
+import tempfile
 import warnings
 from pathlib import Path
 
@@ -11,10 +11,8 @@ from services.observability import compact_previous_payload, export_production_a
 
 
 def _workspace_tmp_dir() -> Path:
-    root = Path("reports") / "test_tmp" / uuid.uuid4().hex
-    shutil.rmtree(root, ignore_errors=True)
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    # Hermetik: proje klasörüne (reports/) yazmaz.
+    return Path(tempfile.mkdtemp(prefix="sa_obs_"))
 
 
 def _base() -> dict:
@@ -66,6 +64,15 @@ def _base() -> dict:
         "ORDERBOOK_SIGNAL": "Ortak destek guclu",
         "ORDERBOOK_SIGNAL_BADGE": "SUPPORT",
         "ORDERBOOK_SIGNAL_CLASS": "signal-long",
+        # Faz 4 eksik veri politikası (en kötü durum): senaryo tam veriyle kurulur.
+        "Total_Stable_Num": 235.2e9,
+        "SOL_C": "4.60%",
+        "BNB_C": "3.10%",
+        "XRP_C": "3.90%",
+        "ADA_C": "2.80%",
+        "AVAX_C": "4.80%",
+        "DOT_C": "3.20%",
+        "LINK_C": "4.30%",
     }
 
 
@@ -291,3 +298,18 @@ def test_replay_runner_reports_score_label_decision_and_explanation_drift():
     assert any(row["label_changed"] for row in first_rows)
     assert any(row["decision_changed"] for row in first_rows)
     assert any(row["explanation_changed"] for row in first_rows)
+
+
+def test_export_artifacts_never_raises_on_unexpected_error(monkeypatch):
+    """Faz 2: gözlemlenebilirlik hatası (OSError dışı da) bülteni durdurmaz, uyarıya düşer."""
+    import services.observability as obs
+
+    def boom(*args, **kwargs):
+        raise ValueError("beklenmeyen")
+
+    monkeypatch.setattr(obs, "write_telemetry_jsonl", boom)
+    monkeypatch.setattr(obs, "archive_raw_snapshot", boom)
+    result = obs.export_production_artifacts({}, {})
+    assert result["telemetry_path"] is None and result["snapshot_path"] is None
+    assert len(result["warnings"]) == 2
+    assert all("ValueError" in w for w in result["warnings"])

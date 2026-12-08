@@ -207,7 +207,11 @@ def test_sa25_score_range_is_symmetric():
 
 def test_sa25_tiny_netflow_is_neutral():
     assert _score_components({"ExchangeNetFlow_Z": 0.001}, {})["netflow"] == 0
-    assert _score_from_metrics({"ExchangeNetFlow_Z": 0.001}, {}) == 50
+    # Faz 4 eksik veri politikası: diğer (eksik) bileşenler en kötü puanla girer; netflow 0 katkı verir.
+    from domain.onchain_analytics import MISSING_COMPONENT_POINTS
+
+    others = sum(v for k, v in MISSING_COMPONENT_POINTS.items() if k != "netflow")
+    assert _score_from_metrics({"ExchangeNetFlow_Z": 0.001}, {}) == max(0, min(100, round(50 + others)))
 
 
 def test_sa54_zero_reserve_change_is_not_negative_driver():

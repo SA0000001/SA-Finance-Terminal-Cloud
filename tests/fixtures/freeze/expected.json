@@ -1,0 +1,732 @@
+{
+  "analytics": {
+    "base_constructive": {
+      "overall": 67,
+      "available": true,
+      "base_score": 69,
+      "penalty": 1.8,
+      "regime_band": "Constructive Risk-On",
+      "overlay": "Constructive Risk-On",
+      "bias": "Risk-on korunabilir ama teyit secici aranmali.",
+      "dominant_driver": "Liquidity",
+      "weakest_driver": "Composite Participation",
+      "fragility": 10,
+      "factors": [
+        {
+          "key": "liquidity",
+          "score": 66,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 23.1
+        },
+        {
+          "key": "volatility",
+          "score": 81,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 20.25
+        },
+        {
+          "key": "positioning",
+          "score": 82,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 16.4
+        },
+        {
+          "key": "participation",
+          "score": 46,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 9.2
+        }
+      ],
+      "participation_subfactors": {
+        "macro": 74,
+        "crypto": 34
+      },
+      "verdict": "GO",
+      "mqs": 62,
+      "mqs_components": [
+        [
+          "liquidity",
+          66
+        ],
+        [
+          "volatility",
+          81
+        ],
+        [
+          "positioning",
+          82
+        ],
+        [
+          "participation",
+          46
+        ]
+      ],
+      "ews": 76,
+      "ews_components": [
+        [
+          "orderbook",
+          62
+        ],
+        [
+          "momentum",
+          82
+        ],
+        [
+          "volatility",
+          81
+        ],
+        [
+          "positioning",
+          82
+        ]
+      ],
+      "risk_on_off": {
+        "global_score": 59,
+        "global_signal": "NEUTRAL",
+        "strict_score": 59,
+        "strict_signal": "NEUTRAL",
+        "live_score": 59,
+        "phase": "NEUTRAL PHASE",
+        "side_bias": "LONG",
+        "confidence_score": 81,
+        "regions": [
+          [
+            "ASIA",
+            60.0,
+            "RISK ON"
+          ],
+          [
+            "EUROPE",
+            62.2,
+            "RISK ON"
+          ],
+          [
+            "US FUTURES",
+            67.8,
+            "RISK ON"
+          ],
+          [
+            "CRYPTO",
+            58.5,
+            "NEUTRAL"
+          ]
+        ]
+      },
+      "data_quality": "ok"
+    },
+    "broad_risk_on": {
+      "overall": 76,
+      "available": true,
+      "base_score": 78,
+      "penalty": 1.8,
+      "regime_band": "Constructive Risk-On",
+      "overlay": "Constructive Risk-On",
+      "bias": "Risk alimi destekleniyor; momentum genis tabanli kaliyor.",
+      "dominant_driver": "Liquidity",
+      "weakest_driver": "Composite Participation",
+      "fragility": 10,
+      "factors": [
+        {
+          "key": "liquidity",
+          "score": 85,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 29.75
+        },
+        {
+          "key": "volatility",
+          "score": 82,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 20.5
+        },
+        {
+          "key": "positioning",
+          "score": 82,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 16.4
+        },
+        {
+          "key": "participation",
+          "score": 59,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 11.8
+        }
+      ],
+      "participation_subfactors": {
+        "macro": 78,
+        "crypto": 51
+      },
+      "verdict": "GO",
+      "mqs": 74,
+      "mqs_components": [
+        [
+          "liquidity",
+          85
+        ],
+        [
+          "volatility",
+          82
+        ],
+        [
+          "positioning",
+          82
+        ],
+        [
+          "participation",
+          59
+        ]
+      ],
+      "ews": 78,
+      "ews_components": [
+        [
+          "orderbook",
+          62
+        ],
+        [
+          "momentum",
+          88
+        ],
+        [
+          "volatility",
+          82
+        ],
+        [
+          "positioning",
+          82
+        ]
+      ],
+      "risk_on_off": {
+        "global_score": 79,
+        "global_signal": "RISK ON",
+        "strict_score": 79,
+        "strict_signal": "RISK ON",
+        "live_score": 79,
+        "phase": "BULL PHASE",
+        "side_bias": "LONG",
+        "confidence_score": 100,
+        "regions": [
+          [
+            "ASIA",
+            73.4,
+            "RISK ON"
+          ],
+          [
+            "EUROPE",
+            79.7,
+            "RISK ON"
+          ],
+          [
+            "US FUTURES",
+            89.3,
+            "RISK ON"
+          ],
+          [
+            "CRYPTO",
+            74.7,
+            "RISK ON"
+          ]
+        ]
+      },
+      "data_quality": "ok"
+    },
+    "selective_mixed": {
+      "overall": 52,
+      "available": true,
+      "base_score": 56,
+      "penalty": 3.6,
+      "regime_band": "Neutral / Mixed",
+      "overlay": "Neutral / Mixed",
+      "bias": "Kararsiz rejim; teyit gelmeden agresif pozisyon almak icin erken.",
+      "dominant_driver": "Volatility",
+      "weakest_driver": "Composite Participation",
+      "fragility": 20,
+      "factors": [
+        {
+          "key": "liquidity",
+          "score": 49,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 17.15
+        },
+        {
+          "key": "volatility",
+          "score": 70,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 17.5
+        },
+        {
+          "key": "positioning",
+          "score": 77,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 15.4
+        },
+        {
+          "key": "participation",
+          "score": 28,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 5.6
+        }
+      ],
+      "participation_subfactors": {
+        "macro": 37,
+        "crypto": 16
+      },
+      "verdict": "SELECTIVE",
+      "mqs": 53,
+      "mqs_components": [
+        [
+          "liquidity",
+          49
+        ],
+        [
+          "volatility",
+          70
+        ],
+        [
+          "positioning",
+          77
+        ],
+        [
+          "participation",
+          28
+        ]
+      ],
+      "ews": 65,
+      "ews_components": [
+        [
+          "orderbook",
+          62
+        ],
+        [
+          "momentum",
+          54
+        ],
+        [
+          "volatility",
+          70
+        ],
+        [
+          "positioning",
+          77
+        ]
+      ],
+      "risk_on_off": {
+        "global_score": 56,
+        "global_signal": "NEUTRAL",
+        "strict_score": 56,
+        "strict_signal": "NEUTRAL",
+        "live_score": 56,
+        "phase": "NEUTRAL PHASE",
+        "side_bias": "NEUTRAL",
+        "confidence_score": 81,
+        "regions": [
+          [
+            "ASIA",
+            60.0,
+            "RISK ON"
+          ],
+          [
+            "EUROPE",
+            62.2,
+            "RISK ON"
+          ],
+          [
+            "US FUTURES",
+            67.8,
+            "RISK ON"
+          ],
+          [
+            "CRYPTO",
+            59.7,
+            "NEUTRAL"
+          ]
+        ]
+      },
+      "data_quality": "ok"
+    },
+    "risk_off_gate": {
+      "overall": 59,
+      "available": true,
+      "base_score": 59,
+      "penalty": 0.0,
+      "regime_band": "Neutral / Mixed",
+      "overlay": "Neutral / Mixed",
+      "bias": "Kararsiz rejim; teyit gelmeden agresif pozisyon almak icin erken.",
+      "dominant_driver": "Liquidity",
+      "weakest_driver": "Composite Participation",
+      "fragility": 0,
+      "factors": [
+        {
+          "key": "liquidity",
+          "score": 53,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 18.55
+        },
+        {
+          "key": "volatility",
+          "score": 73,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 18.25
+        },
+        {
+          "key": "positioning",
+          "score": 82,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 16.4
+        },
+        {
+          "key": "participation",
+          "score": 28,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 5.6
+        }
+      ],
+      "participation_subfactors": {
+        "macro": 21,
+        "crypto": 16
+      },
+      "verdict": "SELECTIVE",
+      "mqs": 59,
+      "mqs_components": [
+        [
+          "liquidity",
+          53
+        ],
+        [
+          "volatility",
+          73
+        ],
+        [
+          "positioning",
+          82
+        ],
+        [
+          "participation",
+          28
+        ]
+      ],
+      "ews": 74,
+      "ews_components": [
+        [
+          "orderbook",
+          62
+        ],
+        [
+          "momentum",
+          82
+        ],
+        [
+          "volatility",
+          73
+        ],
+        [
+          "positioning",
+          82
+        ]
+      ],
+      "risk_on_off": {
+        "global_score": 36,
+        "global_signal": "RISK OFF",
+        "strict_score": 36,
+        "strict_signal": "RISK OFF",
+        "live_score": 36,
+        "phase": "BEAR PHASE",
+        "side_bias": "NEUTRAL",
+        "confidence_score": 84,
+        "regions": [
+          [
+            "ASIA",
+            29.9,
+            "RISK OFF"
+          ],
+          [
+            "EUROPE",
+            30.5,
+            "RISK OFF"
+          ],
+          [
+            "US FUTURES",
+            23.6,
+            "RISK OFF"
+          ],
+          [
+            "CRYPTO",
+            59.7,
+            "NEUTRAL"
+          ]
+        ]
+      },
+      "data_quality": "ok"
+    },
+    "macro_risk_off": {
+      "overall": 39,
+      "available": true,
+      "base_score": 42,
+      "penalty": 2.9,
+      "regime_band": "Defensive",
+      "overlay": "Defensive but Stabilizing",
+      "bias": "Savunmaci durus daha dogru; internaller net sekilde toparlanmadi.",
+      "dominant_driver": "Positioning",
+      "weakest_driver": "Liquidity",
+      "fragility": 16,
+      "factors": [
+        {
+          "key": "liquidity",
+          "score": 25,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 8.75
+        },
+        {
+          "key": "volatility",
+          "score": 47,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 11.75
+        },
+        {
+          "key": "positioning",
+          "score": 77,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 15.4
+        },
+        {
+          "key": "participation",
+          "score": 29,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 5.8
+        }
+      ],
+      "participation_subfactors": {
+        "macro": 32,
+        "crypto": 16
+      },
+      "verdict": "NO TRADE",
+      "mqs": 40,
+      "mqs_components": [
+        [
+          "liquidity",
+          25
+        ],
+        [
+          "volatility",
+          47
+        ],
+        [
+          "positioning",
+          77
+        ],
+        [
+          "participation",
+          29
+        ]
+      ],
+      "ews": 58,
+      "ews_components": [
+        [
+          "orderbook",
+          62
+        ],
+        [
+          "momentum",
+          50
+        ],
+        [
+          "volatility",
+          47
+        ],
+        [
+          "positioning",
+          77
+        ]
+      ],
+      "risk_on_off": {
+        "global_score": 17,
+        "global_signal": "RISK OFF",
+        "strict_score": 17,
+        "strict_signal": "RISK OFF",
+        "live_score": 17,
+        "phase": "BEAR PHASE",
+        "side_bias": "SHORT",
+        "confidence_score": 100,
+        "regions": [
+          [
+            "ASIA",
+            15.3,
+            "RISK OFF"
+          ],
+          [
+            "EUROPE",
+            16.2,
+            "RISK OFF"
+          ],
+          [
+            "US FUTURES",
+            8.1,
+            "RISK OFF"
+          ],
+          [
+            "CRYPTO",
+            24.7,
+            "RISK OFF"
+          ]
+        ]
+      },
+      "data_quality": "ok"
+    },
+    "high_fragility": {
+      "overall": 28,
+      "available": true,
+      "base_score": 42,
+      "penalty": 14.0,
+      "regime_band": "Defensive",
+      "overlay": "Defensive",
+      "bias": "Savunmaci durus daha dogru; internaller net sekilde toparlanmadi.",
+      "dominant_driver": "Liquidity",
+      "weakest_driver": "Liquidity",
+      "fragility": 78,
+      "factors": [
+        {
+          "key": "liquidity",
+          "score": 40,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 14.0
+        },
+        {
+          "key": "volatility",
+          "score": 46,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 11.5
+        },
+        {
+          "key": "positioning",
+          "score": 40,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 8.0
+        },
+        {
+          "key": "participation",
+          "score": 41,
+          "available": true,
+          "coverage": 1.0,
+          "contribution_raw": 8.2
+        }
+      ],
+      "participation_subfactors": {
+        "macro": 74,
+        "crypto": 25
+      },
+      "verdict": "NO TRADE",
+      "mqs": 32,
+      "mqs_components": [
+        [
+          "liquidity",
+          40
+        ],
+        [
+          "volatility",
+          46
+        ],
+        [
+          "positioning",
+          40
+        ],
+        [
+          "participation",
+          41
+        ]
+      ],
+      "ews": 49,
+      "ews_components": [
+        [
+          "orderbook",
+          62
+        ],
+        [
+          "momentum",
+          42
+        ],
+        [
+          "volatility",
+          46
+        ],
+        [
+          "positioning",
+          40
+        ]
+      ],
+      "risk_on_off": {
+        "global_score": 50,
+        "global_signal": "NEUTRAL",
+        "strict_score": 50,
+        "strict_signal": "NEUTRAL",
+        "live_score": 50,
+        "phase": "NEUTRAL PHASE",
+        "side_bias": "NEUTRAL",
+        "confidence_score": 76,
+        "regions": [
+          [
+            "ASIA",
+            60.0,
+            "RISK ON"
+          ],
+          [
+            "EUROPE",
+            62.2,
+            "RISK ON"
+          ],
+          [
+            "US FUTURES",
+            67.8,
+            "RISK ON"
+          ],
+          [
+            "CRYPTO",
+            20.6,
+            "RISK OFF"
+          ]
+        ]
+      },
+      "data_quality": "ok"
+    }
+  },
+  "onchain": {
+    "score": 66,
+    "regime": "ON-CHAIN SUPPORTIVE",
+    "coverage_pct": 100.0,
+    "as_of_date": "2026-12-03",
+    "latest": {
+      "CapMVRVCur": 1.5,
+      "NUPL_Est": 0.333333,
+      "MVRV_Z_Est": 2.879543,
+      "MayerMultiple": 1.110802,
+      "PuellMultiple": 1.0,
+      "StablecoinSupplyRatio": 5.757576,
+      "ExchangeNetFlow_Z": -1.404152,
+      "ExchangeReserveRatio": 0.131579,
+      "ExchangeInflowStress": 0.902773,
+      "ExchangeOutflowStress": 1.581791,
+      "NetworkActivityComposite": -0.387396,
+      "HashrateTrendProxy": 1.031966
+    }
+  }
+}

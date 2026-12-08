@@ -283,7 +283,9 @@ def _compute_metrics(
             warnings.append(f"{col} missing; NetworkActivityComposite uses available columns only.")
     if z_series:
         stacked = pd.concat(z_series, axis=1)
-        out["NetworkActivityComposite"] = stacked.mean(axis=1)
+        # Faz 4 eksik veri politikası: bir satırda mevcut kolonlardan biri eksikse bileşik de eksiktir;
+        # kalan kolonlarla yeniden ortalama alınmaz (eksik/bayat kolon bileşiği yükseltemez).
+        out["NetworkActivityComposite"] = stacked.mean(axis=1, skipna=False)
         derived.append("NetworkActivityComposite")
     else:
         warnings.append("No columns available for NetworkActivityComposite.")
@@ -423,6 +425,7 @@ def _align_as_of(df: pd.DataFrame, warnings: list[str]) -> tuple[pd.DataFrame, O
         return df, None
     max_date = times.max()
     last_dates: dict[str, pd.Timestamp] = {}
+    stale_columns: list[str] = []
     for col in _ASOF_COLUMNS:
         if col not in df.columns:
             continue
@@ -434,8 +437,13 @@ def _align_as_of(df: pd.DataFrame, warnings: list[str]) -> tuple[pd.DataFrame, O
             warnings.append(
                 f"{col}: son değer {last.date()} ({(max_date - last).days} gün eski); skora dahil edilmedi."
             )
+            stale_columns.append(col)
             continue
         last_dates[col] = last
+    if stale_columns:
+        # K-1: uyarının söylediği gerçek olsun — bayat kolon hizalanmış veriden silinir, kapsam düşer.
+        df = df.copy()
+        df[stale_columns] = np.nan
     if not last_dates:
         return df, max_date.strftime("%Y-%m-%d")
     as_of = min(last_dates.values())
@@ -592,11 +600,29 @@ def score_coverage_pct(latest: dict, trends: dict) -> float:
     return round(100.0 * available / len(components), 1)
 
 
+# Eksik veri politikası (Faz 4, kullanıcı kararı 2026-12-08: en kötü durum): verisi olmayan bileşen
+# alabileceği en düşük puanla girer; eksik ya da bayat kolon skoru yükseltemez (P2). Değerler
+# `_score_components` içindeki bantların alt sınırıdır (tests/quant ile eşitliği denetlenir).
+MISSING_COMPONENT_POINTS: dict[str, float] = {
+    "nupl": -6,
+    "mvrv_z": -6,
+    "mayer": -6,
+    "puell": -6,
+    "ssr": -5,
+    "netflow": -5,
+    "reserve": -4,
+    "inflow_stress": -6,
+    "outflow_stress": 0,
+    "network": -5,
+    "hashrate": -3,
+    "miner_revenue": -2,
+}
+
+
 def _score_from_metrics(latest: dict, trends: dict) -> int:
     score = float(_SCORE_START)
-    for value in _score_components(latest, trends).values():
-        if value is not None:
-            score += value
+    for key, value in _score_components(latest, trends).items():
+        score += MISSING_COMPONENT_POINTS[key] if value is None else value
     return _clamp(score)
 
 

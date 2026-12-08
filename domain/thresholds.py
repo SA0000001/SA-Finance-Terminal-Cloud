@@ -54,6 +54,20 @@ FUNDING_BALANCE = {
     "danger": FUNDING_EXTREME_ABOVE - FUNDING_NEUTRAL,
 }
 
+# ── Pozisyonlanma dengesi ve kırılganlık bantları (Faz 7: yer değişikliği, değerler aynı) ──
+# Denge bantları ``_balance_score(değer, center, caution, danger)`` için: merkezden ``caution``
+# kadar sapma nötr bölge, ``danger`` kadar sapma en kötü skor.
+LS_BALANCE = {"center": 1.0, "caution": 0.10, "danger": 0.55}
+TAKER_BALANCE = {"center": 1.0, "caution": 0.05, "danger": 0.30}
+# Kırılganlık puanındaki uç kalabalık eşikleri (faktör skorundaki yumuşak dengeden ayrı).
+FRAGILITY_LS = {
+    "crowded_with_extreme_funding_above": 1.15,
+    "imbalance_above": 1.18,
+    "imbalance_below": 0.84,
+    "momentum_crowded_above": 1.22,
+}
+FRAGILITY_TAKER = {"imbalance_above": 1.12, "imbalance_below": 0.88, "momentum_crowded_above": 1.10}
+
 # ── Macro stress / bölge skorlaması (SA-10) ────────────────────────────────────
 # Günlük % değişimin tipik standart sapması (yaklaşık, statik). Her varlığın değişimi
 # kendi oynaklığıyla z-skora çevrilir: s = 50 + 50·tanh(z/2).

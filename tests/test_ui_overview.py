@@ -1,7 +1,5 @@
 """Sadeleştirilmiş Özet görünümü (ui/overview.py) testleri."""
 
-import json
-
 from domain.analytics import build_analytics_payload
 from tests.test_audit_regressions import BASE
 from ui.overview import (
@@ -9,7 +7,6 @@ from ui.overview import (
     decision_card_html,
     factor_strip_html,
     levels_html,
-    load_regime_history,
     sparkline_svg,
 )
 
@@ -74,12 +71,38 @@ def test_confidence_word_bands():
     assert confidence_word(80)[0] == "Yüksek"
 
 
-def test_regime_history_reads_archive(tmp_path):
-    for day, score in (("2026-12-01", "40"), ("2026-12-02", "45"), ("2026-12-03", "-")):
-        (tmp_path / f"{day}_2245.json").write_text(json.dumps({"regime": {"score": score}}), encoding="utf-8")
-    assert load_regime_history(tmp_path) == [40, 45]
-    assert load_regime_history(tmp_path / "missing") == []
+def test_sparkline_shows_gaps_and_last_date():
+    history = [
+        ("2026-12-01", 40),
+        ("2026-12-02", 45),
+        ("2026-12-03", None),
+        ("2026-12-04", None),
+        ("2026-12-05", 50),
+        ("2026-12-06", 52),
+        ("2026-12-07", None),
+    ]
+    html = sparkline_svg(history)
+    # Boşlukta çizgi kesilir: iki ayrı polyline, aradaki günler birleştirilmez.
+    assert html.count("<polyline") == 2
+    assert "Son bülten: 2026-12-06" in html
+    assert "4/7 gün" in html
+    assert "40 → 52" in html
+    # x ekseni tarihe göre: 12-05 noktası 4. indeks (600/6*4 = 400.0) konumunda.
+    assert "400.0," in html
+
+
+def test_sparkline_single_point_and_empty():
+    assert "henüz yok" in sparkline_svg([("2026-12-06", None), ("2026-12-07", None)])
+    html = sparkline_svg([("2026-12-06", 40), ("2026-12-07", None)])
+    assert "Son bülten: 2026-12-06" in html
 
 
 def test_sparkline_empty_state():
     assert "henüz yok" in sparkline_svg([42])
+
+
+def test_decision_card_has_disclaimer():
+    """Faz 6 (Y-10): karar kartı kalibre edilmemiş sezgisel skor olduğunu ve tavsiye olmadığını söyler."""
+    for data in (dict(BASE), {}):
+        html = decision_card_html(build_analytics_payload(data), history=[])
+        assert "Kalibre edilmemiş sezgisel skor · yatırım tavsiyesi değildir" in html

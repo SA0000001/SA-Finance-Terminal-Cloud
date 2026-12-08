@@ -47,7 +47,7 @@ TERMINAL_CSS = """
     --text-primary:   #eef3fa;
     --text-secondary: #bfcedd;
     --text-muted:     #8aa0b8;
-    --text-faint:     #607080;
+    --text-faint:     #7a8a9c;  /* Faz 7 (D-13): WCAG AA ≥ 4.5:1 */
 
     /* Type scale */
     --font-mono:  'IBM Plex Mono', 'Courier New', monospace;
@@ -277,7 +277,7 @@ header[data-testid="stHeader"] {
 
 .t-chip-label {
     font-family: var(--font-mono);
-    font-size: 0.6rem;
+    font-size: 0.64rem;
     letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--text-muted);
@@ -409,7 +409,7 @@ header[data-testid="stHeader"] {
 .sh-stat-label {
     display: block;
     font-family: var(--font-mono);
-    font-size: 0.6rem;
+    font-size: 0.64rem;
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--text-muted);
@@ -557,7 +557,7 @@ header[data-testid="stHeader"] {
 .rstat-label {
     display: block;
     font-family: var(--font-mono);
-    font-size: 0.6rem;
+    font-size: 0.64rem;
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--text-muted);
@@ -787,7 +787,7 @@ header[data-testid="stHeader"] {
 
 .cs-stat-label {
     font-family: var(--font-mono);
-    font-size: 0.6rem;
+    font-size: 0.64rem;
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--text-muted);
@@ -894,7 +894,7 @@ header[data-testid="stHeader"] {
 .sd-score-label {
     display: block;
     font-family: var(--font-mono);
-    font-size: 0.6rem;
+    font-size: 0.64rem;
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--text-muted);
@@ -1069,7 +1069,7 @@ header[data-testid="stHeader"] {
 
 .dc-kicker {
     font-family: var(--font-mono);
-    font-size: 0.6rem;
+    font-size: 0.64rem;
     letter-spacing: 0.16em;
     text-transform: uppercase;
     color: var(--accent);

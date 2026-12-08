@@ -151,3 +151,18 @@ def test_normalize_health_cell_returns_plain_text_for_html_fragments():
     assert (
         normalize_health_cell(value) == "TradingView market cap metni parse edilemedi; CoinGecko fallback kullaniliyor."
     )
+
+
+def test_partial_cleared_after_full_success():
+    """Faz 3 (D-2): kaynak düzelince PARTIAL işareti ve notu taşınmaz."""
+    from services.health import HealthRecorder, merge_source_health
+
+    first = HealthRecorder()
+    first.partial("TradingView Market Cap", "TOTAL3 eksik")
+    second = HealthRecorder()
+    second.success("TradingView Market Cap")
+    assert second.export()["TradingView Market Cap"]["partial"] is False
+    merged = merge_source_health(first.export(), second.export())["TradingView Market Cap"]
+    assert merged["ok"] is True
+    assert not merged.get("partial")
+    assert merged["error"] == ""

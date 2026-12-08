@@ -1,6 +1,8 @@
 import re
+
 import pandas as pd
 
+from domain.formatting import PLACEHOLDER, fmt_block_score, fmt_score, fmt_value, is_missing
 
 DEPTH_RULES = {
     "Kisa": {
@@ -18,10 +20,8 @@ DEPTH_RULES = {
 }
 
 
-def _safe(value, fallback: str = "-") -> str:
-    if value in (None, "", [], {}):
-        return fallback
-    return str(value)
+def _safe(value, fallback: str = PLACEHOLDER) -> str:
+    return fmt_value(value, fallback)
 
 
 _NEWS_MAX_CHARS = 200
@@ -66,10 +66,7 @@ def _format_data_quality(analytics: dict) -> str:
 def _format_alerts(alerts: list[dict]) -> str:
     if not alerts:
         return "- Aktif alarm yok"
-    return "\n".join(
-        f"- {_safe(item.get('title'))}: {_safe(item.get('detail'))}"
-        for item in alerts[:4]
-    )
+    return "\n".join(f"- {_safe(item.get('title'))}: {_safe(item.get('detail'))}" for item in alerts[:4])
 
 
 def _format_health(health_summary: dict) -> str:
@@ -115,9 +112,7 @@ def _format_brief(brief: dict) -> str:
     for key in ("regime", "liquidity", "positioning", "focus"):
         item = brief.get(key, {})
         why = " | ".join(item.get("why", [])) if item.get("why") else "-"
-        sections.append(
-            f"- {key}: {_safe(item.get('title'))} | badge: {_safe(item.get('badge'))} | why: {why}"
-        )
+        sections.append(f"- {key}: {_safe(item.get('title'))} | badge: {_safe(item.get('badge'))} | why: {why}")
     return "\n".join(sections)
 
 
@@ -137,8 +132,8 @@ def _format_factor_lines(scores: dict) -> str:
         return "- Faktor verisi yok"
     return "\n".join(
         (
-            f"- {_safe(factor.get('label'))}: {_safe(factor.get('score'))}/100 | "
-            f"delta7g {_safe(factor.get('delta_7d'))} | support {_safe(factor.get('primary_support'))} | "
+            f"- {_safe(factor.get('label'))}: {fmt_block_score(factor)} | "
+            f"günlük trend {_safe(factor.get('delta_7d'))} | support {_safe(factor.get('primary_support'))} | "
             f"risk {_safe(factor.get('primary_risk'))}"
         )
         for factor in factors
@@ -151,18 +146,13 @@ def _format_risk_on_off(analytics: dict) -> str:
         return "- Risk On/Off verisi yok"
     tx = roo.get("cross_asset_transmission", {})
     tx_items = tx.get("items", [])
-    tx_lines = " | ".join(
-        f"{item['pair']} {item['display']} ({item['signal']})"
-        for item in tx_items
-    ) if tx_items else "-"
-    drivers = " | ".join(
-        f"{d['label']} {d['change']}" for d in roo.get("drivers", [])
-    ) or "-"
-    drags = " | ".join(
-        f"{d['label']} {d['change']}" for d in roo.get("drags", [])
-    ) or "-"
+    tx_lines = (
+        " | ".join(f"{item['pair']} {item['display']} ({item['signal']})" for item in tx_items) if tx_items else "-"
+    )
+    drivers = " | ".join(f"{d['label']} {d['change']}" for d in roo.get("drivers", [])) or "-"
+    drags = " | ".join(f"{d['label']} {d['change']}" for d in roo.get("drags", [])) or "-"
     return (
-        f"- Global sinyal: {_safe(roo.get('global_signal'))} | Strict: {_safe(roo.get('strict_score'))}/100 | Live: {_safe(roo.get('live_score'))}/100\n"
+        f"- Global sinyal: {_safe(roo.get('global_signal'))} | Strict: {fmt_score(roo.get('strict_score'))} | Live: {fmt_score(roo.get('live_score'))}\n"
         f"- Phase: {_safe(roo.get('phase'))} | Side bias: {_safe(roo.get('side_bias'))} | Confidence: {_safe(roo.get('confidence_tier'))}\n"
         f"- Playbook: {_safe(roo.get('playbook'))}\n"
         f"- Sync Q: {_safe(roo.get('sync_q'))} | Agree Q: {_safe(roo.get('agree_q'))} | Coverage: {_safe(roo.get('coverage'))}\n"
@@ -179,50 +169,49 @@ def _format_decision_verdict(analytics: dict) -> str:
     verdict = dec.get("verdict", {})
     mqs = dec.get("mqs", {})
     ews = dec.get("ews", {})
-    mqs_comps = " | ".join(
-        f"{c['label']} {c['score']}/100"
-        for c in mqs.get("components", [])
-    ) or "-"
-    ews_comps = " | ".join(
-        f"{c['label']} {c['score']}/100"
-        for c in ews.get("components", [])
-    ) or "-"
+    mqs_comps = " | ".join(f"{c['label']} {fmt_block_score(c)}" for c in mqs.get("components", [])) or PLACEHOLDER
+    ews_comps = " | ".join(f"{c['label']} {fmt_block_score(c)}" for c in ews.get("components", [])) or PLACEHOLDER
     return (
         f"- Karar: {_safe(verdict.get('verdict'))} ({_safe(verdict.get('verdict_en'))})\n"
         f"- Özet: {_safe(verdict.get('summary'))}\n"
         f"- Aksiyon: {_safe(verdict.get('action'))}\n"
-        f"- MQS: {_safe(mqs.get('score'))}/100 ({_safe(mqs.get('label'))}) | Güçlü: {_safe(mqs.get('strongest'))} | Zayıf: {_safe(mqs.get('weakest'))}\n"
+        f"- MQS: {fmt_block_score(mqs)} ({_safe(mqs.get('label')) if mqs.get('available') is not False else 'Veri yok'}) | Güçlü: {_safe(mqs.get('strongest'))} | Zayıf: {_safe(mqs.get('weakest'))}\n"
         f"  Bileşenler: {mqs_comps}\n"
-        f"- EWS: {_safe(ews.get('score'))}/100 ({_safe(ews.get('label'))}) | Güçlü: {_safe(ews.get('strongest'))} | Zayıf: {_safe(ews.get('weakest'))}\n"
+        f"- EWS: {fmt_block_score(ews)} ({_safe(ews.get('label')) if ews.get('available') is not False else 'Veri yok'}) | Güçlü: {_safe(ews.get('strongest'))} | Zayıf: {_safe(ews.get('weakest'))}\n"
         f"  Bileşenler: {ews_comps}\n"
         f"- Destek: {_safe(ews.get('support'))} | Direnç: {_safe(ews.get('resistance'))}"
     )
 
 
 def _format_stock_fng(data: dict) -> str:
-    sfng = data.get("STOCK_FNG", "-")
-    sfng_num = data.get("STOCK_FNG_NUM", 0)
-    sfng_vix = data.get("STOCK_FNG_VIX", "-")
-    sfng_mom = data.get("STOCK_FNG_MOM", "-")
-    sfng_brd = data.get("STOCK_FNG_BRD", "-")
-    sfng_source = data.get("STOCK_FNG_SOURCE", "-")
-    crypto_fng = data.get("FNG", "-")
-    crypto_fng_prev = data.get("FNG_PREV", "-")
+    sfng = data.get("STOCK_FNG")
+    sfng_source = _safe(data.get("STOCK_FNG_SOURCE"))
+    crypto_fng = _safe(data.get("FNG"))
+    crypto_fng_prev = data.get("FNG_PREV")
 
     # Crypto F&G satırı
-    if crypto_fng_prev and crypto_fng_prev != "-":
+    if not is_missing(crypto_fng_prev):
         crypto_line = f"- Crypto F&G: {crypto_fng} | Dün: {crypto_fng_prev}"
     else:
         crypto_line = f"- Crypto F&G: {crypto_fng}"
 
     # Stock F&G satırı
-    if sfng == "-":
-        stock_line = f"- Stock Market F&G: veri yok"
+    if is_missing(sfng):
+        stock_line = "- Stock Market F&G: veri yok"
     else:
-        stock_line = (
-            f"- Stock Market F&G: {sfng} (Kaynak: {sfng_source})\n"
-            f"  VIX bileşeni: {sfng_vix}/100 | Momentum: {sfng_mom}/100 | Breadth: {sfng_brd}/100"
-        )
+        stock_line = f"- Stock Market F&G: {sfng} (Kaynak: {sfng_source})"
+        # Faz 5 (K-3): CNN yolu bileşen döndürmez; bilinmeyen bileşen "0/100" olarak yazılmaz.
+        components = [
+            (label, data.get(key))
+            for label, key in (
+                ("VIX bileşeni", "STOCK_FNG_VIX"),
+                ("Momentum", "STOCK_FNG_MOM"),
+                ("Breadth", "STOCK_FNG_BRD"),
+            )
+            if not is_missing(data.get(key))
+        ]
+        if components:
+            stock_line += "\n  " + " | ".join(f"{label}: {fmt_score(value)}" for label, value in components)
 
     return f"{crypto_line}\n{stock_line}"
 
@@ -243,6 +232,7 @@ def build_strategy_report_prompt(
     rules = DEPTH_RULES.get(depth, DEPTH_RULES["Orta"])
     now_text = pd.Timestamp.now(tz="Europe/Istanbul").strftime("%d %B %Y %H:%M")
     scores = analytics.get("scores", {})
+    regime_ok = scores.get("available") is not False
     participation = scores.get("participation", {})
     macro_breadth = participation.get("subfactors", {}).get("macro", {})
     crypto_breadth = participation.get("subfactors", {}).get("crypto", {})
@@ -306,10 +296,10 @@ Tek postluk acilis metni. 280 karakteri gecmesin. Pazarlama dili kullanma; sabah
 Canli baglam ({now_text}):
 
 1) Rejim motoru
-- Overall: {_safe(scores.get('overall'))}/100
-- Base score: {_safe(scores.get('base_score'))}/100
-- Fragility: {_safe(scores.get('fragility', {}).get('score'))}/100 | {_safe(scores.get('fragility', {}).get('label'))}
-- Confidence: {_safe(scores.get('confidence'))}/100 | {_safe(scores.get('confidence_label'))}
+- Overall: {fmt_score(scores.get('overall'), regime_ok)}
+- Base score: {fmt_score(scores.get('base_score'), regime_ok)}
+- Fragility: {fmt_score(scores.get('fragility', {}).get('score'), regime_ok)} | {_safe(scores.get('fragility', {}).get('label')) if regime_ok else 'Veri yok'}
+- Confidence: {fmt_score(scores.get('confidence'), regime_ok)} | {_safe(scores.get('confidence_label')) if regime_ok else 'Veri yok'}
 - Regime band: {_safe(scores.get('regime_band'))}
 - Overlay: {_safe(scores.get('overlay'))}
 - Bias: {_safe(scores.get('bias'))}
@@ -321,9 +311,9 @@ Canli baglam ({now_text}):
 {_format_factor_lines(scores)}
 
 3) Participation
-- Composite participation: {_safe(participation.get('score'))}/100 | {_safe(participation.get('state'))}
-- Macro breadth: {_safe(macro_breadth.get('score'))}/100 | {_safe(macro_breadth.get('state'))}
-- Crypto breadth: {_safe(crypto_breadth.get('score'))}/100 | {_safe(crypto_breadth.get('state'))}
+- Composite participation: {fmt_block_score(participation)} | {_safe(participation.get('state'))}
+- Macro breadth: {fmt_block_score(macro_breadth)} | {_safe(macro_breadth.get('state'))}
+- Crypto breadth: {fmt_block_score(crypto_breadth)} | {_safe(crypto_breadth.get('state'))}
 
 4) Makro ve cross-asset veri seti
 - SP500: {_safe(data.get('SP500'))} | 24s {_safe(data.get('SP500_C'))}

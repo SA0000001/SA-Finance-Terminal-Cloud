@@ -3,8 +3,10 @@ SA Finance Alpha Terminal — ON-CHAIN DASHBOARD Tab
 Renders the On-Chain sekme using Coin Metrics data + onchain_analytics.
 Follows the existing terminal design language (theme.py CSS variables).
 """
+
 from __future__ import annotations
 
+import logging
 import math
 from typing import Optional
 
@@ -12,7 +14,9 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from domain.formatting import PLACEHOLDER, hashrate_ehs
 from domain.onchain_analytics import OnchainAnalytics, build_onchain_analytics
+from services.http_utils import redact_secrets
 from services.onchain_data import (
     SOURCE_STATUS_CACHED,
     SOURCE_STATUS_FALLBACK,
@@ -20,15 +24,19 @@ from services.onchain_data import (
     SOURCE_STATUS_PARTIAL,
     SOURCE_STATUS_UNAVAILABLE,
     load_all_onchain,
+    score_as_of_stale,
 )
 from ui.components import esc
+
+_LOGGER = logging.getLogger("sa_finance_terminal.onchain_ui")
 
 
 # ─── Formatting helpers ───────────────────────────────────────────────────────
 
+
 def _fmt_usd(value: Optional[float], decimals: int = 2) -> str:
     if value is None or math.isnan(value):
-        return "N/A"
+        return PLACEHOLDER
     if abs(value) >= 1e12:
         return f"${value / 1e12:.2f}T"
     if abs(value) >= 1e9:
@@ -40,25 +48,25 @@ def _fmt_usd(value: Optional[float], decimals: int = 2) -> str:
 
 def _fmt_btc(value: Optional[float]) -> str:
     if value is None or math.isnan(value):
-        return "N/A"
+        return PLACEHOLDER
     return f"{value:,.0f} BTC"
 
 
 def _fmt_ratio(value: Optional[float], decimals: int = 4) -> str:
     if value is None or math.isnan(value):
-        return "N/A"
+        return PLACEHOLDER
     return f"{value:.{decimals}f}x"
 
 
 def _fmt_pct(value: Optional[float], decimals: int = 2) -> str:
     if value is None or math.isnan(value):
-        return "N/A"
+        return PLACEHOLDER
     return f"{value:.{decimals}f}%"
 
 
 def _fmt_num(value: Optional[float], decimals: int = 2) -> str:
     if value is None or math.isnan(value):
-        return "N/A"
+        return PLACEHOLDER
     if abs(value) >= 1e12:
         return f"{value / 1e12:.2f}T"
     if abs(value) >= 1e9:
@@ -72,7 +80,7 @@ def _fmt_num(value: Optional[float], decimals: int = 2) -> str:
 
 def _fmt_score(score: Optional[int]) -> str:
     if score is None:
-        return "N/A"
+        return PLACEHOLDER
     return f"{score}/100"
 
 
@@ -88,12 +96,13 @@ def _safe_float(v) -> Optional[float]:
 
 # ─── Status badge ─────────────────────────────────────────────────────────────
 
+
 def _status_badge(status: str) -> str:
     color_map = {
-        SOURCE_STATUS_LIVE:        ("var(--positive)", "rgba(50,217,140,0.12)"),
-        SOURCE_STATUS_CACHED:      ("var(--accent)",   "rgba(82,200,255,0.10)"),
-        SOURCE_STATUS_FALLBACK:    ("var(--warning)",  "rgba(240,192,80,0.12)"),
-        SOURCE_STATUS_PARTIAL:     ("var(--warning)",  "rgba(240,192,80,0.12)"),
+        SOURCE_STATUS_LIVE: ("var(--positive)", "rgba(50,217,140,0.12)"),
+        SOURCE_STATUS_CACHED: ("var(--accent)", "rgba(82,200,255,0.10)"),
+        SOURCE_STATUS_FALLBACK: ("var(--warning)", "rgba(240,192,80,0.12)"),
+        SOURCE_STATUS_PARTIAL: ("var(--warning)", "rgba(240,192,80,0.12)"),
         SOURCE_STATUS_UNAVAILABLE: ("var(--negative)", "rgba(255,95,114,0.12)"),
     }
     c_text, c_bg = color_map.get(status, ("var(--text-muted)", "rgba(255,255,255,0.04)"))
@@ -107,6 +116,7 @@ def _status_badge(status: str) -> str:
 
 # ─── Regime badge ─────────────────────────────────────────────────────────────
 
+
 def _regime_color(regime: str) -> str:
     if "SUPPORTIVE" in regime:
         return "var(--positive)"
@@ -119,12 +129,14 @@ def _regime_color(regime: str) -> str:
 
 # ─── Metric card ──────────────────────────────────────────────────────────────
 
+
 def _metric_card(label: str, value: str, sub: str = "", color: str = "") -> str:
     val_color = color if color else "var(--text-primary)"
     sub_html = (
         f"<div style='font-family:var(--font-mono);font-size:0.62rem;"
         f"color:var(--text-muted);margin-top:3px'>{esc(sub)}</div>"
-        if sub else ""
+        if sub
+        else ""
     )
     return (
         f"<div class='metric-card'>"
@@ -140,8 +152,8 @@ def _render_metric_row(items: list[tuple], cols: int = 4) -> None:
     columns = st.columns(cols)
     for i, item in enumerate(items):
         label = item[0]
-        value = item[1] if len(item) > 1 else "N/A"
-        sub   = item[2] if len(item) > 2 else ""
+        value = item[1] if len(item) > 1 else PLACEHOLDER
+        sub = item[2] if len(item) > 2 else ""
         color = item[3] if len(item) > 3 else ""
         with columns[i % cols]:
             st.markdown(_metric_card(label, value, sub, color), unsafe_allow_html=True)
@@ -149,10 +161,12 @@ def _render_metric_row(items: list[tuple], cols: int = 4) -> None:
 
 # ─── Section header ───────────────────────────────────────────────────────────
 
+
 def _section_header(kicker: str, title: str = "") -> None:
     title_html = (
         f"<div style='font-size:1.0rem;font-weight:700;color:var(--text-primary);margin-top:2px'>{esc(title)}</div>"
-        if title else ""
+        if title
+        else ""
     )
     st.markdown(
         f"<div style='font-family:var(--font-mono);font-size:0.62rem;"
@@ -165,21 +179,22 @@ def _section_header(kicker: str, title: str = "") -> None:
 
 # ─── Driver list renderer ─────────────────────────────────────────────────────
 
+
 def _driver_list(items: list[str], kind: str) -> str:
     """kind: positive | negative | neutral | warning"""
     color_map = {
         "positive": "var(--positive)",
         "negative": "var(--negative)",
-        "neutral":  "var(--warning)",
-        "warning":  "var(--text-muted)",
+        "neutral": "var(--warning)",
+        "warning": "var(--text-muted)",
     }
     prefix_map = {
         "positive": "▲",
         "negative": "▼",
-        "neutral":  "◆",
-        "warning":  "⚠",
+        "neutral": "◆",
+        "warning": "⚠",
     }
-    color  = color_map.get(kind, "var(--text-muted)")
+    color = color_map.get(kind, "var(--text-muted)")
     prefix = prefix_map.get(kind, "·")
     if not items:
         return ""
@@ -199,17 +214,17 @@ def _driver_list(items: list[str], kind: str) -> str:
 _CHART_START = pd.Timestamp("2025-01-01")
 
 # Terminal palette (mirrors theme.py CSS vars)
-_C_ACCENT   = "#52c8ff"
+_C_ACCENT = "#52c8ff"
 _C_POSITIVE = "#32d98c"
 _C_NEGATIVE = "#ff5f72"
-_C_WARNING  = "#f0c050"
-_C_MUTED    = "#8aa0b8"
-_C_BG       = "#081422"
-_C_SURFACE  = "#0c1b2e"
-_C_BORDER   = "rgba(100,140,185,0.18)"
+_C_WARNING = "#f0c050"
+_C_MUTED = "#8aa0b8"
+_C_BG = "#081422"
+_C_SURFACE = "#0c1b2e"
+_C_BORDER = "rgba(100,140,185,0.18)"
 _C_TEXT_PRI = "#eef3fa"
 _C_TEXT_SEC = "#bfcedd"
-_FONT_MONO  = "IBM Plex Mono, Courier New, monospace"
+_FONT_MONO = "IBM Plex Mono, Courier New, monospace"
 
 # Default line colour palette (cycles for multi-series charts)
 _LINE_COLORS = [_C_ACCENT, _C_POSITIVE, _C_NEGATIVE, _C_WARNING, _C_MUTED]
@@ -225,29 +240,29 @@ _HOVERLABEL = dict(
 
 # Pretty display name map (internal col → legend label)
 _COL_LABELS: dict[str, str] = {
-    "PriceUSD":                 "BTC Price",
-    "RealizedPrice_Est":        "Est. Realized Price",
-    "CapMVRVCur":               "MVRV",
-    "NUPL_Est":                 "Est. NUPL",
-    "MVRV_Z_Est":               "Est. MVRV Z-Score",
-    "MayerMultiple":            "Mayer Multiple",
-    "PuellMultiple":            "Puell Multiple",
-    "FlowInExNtv":              "Inflow",
-    "FlowOutExNtv":             "Outflow",
-    "ExchangeNetFlow":          "Net Flow",
-    "SplyExNtv":                "Exchange Supply",
-    "ExchangeReserveRatio":     "Reserve Ratio",
-    "ExchangeInflowStress":     "Inflow Stress",
-    "ExchangeOutflowStress":    "Outflow Stress",
-    "AdrActCnt":                "Active Addresses",
-    "TxCnt":                    "Tx Count",
-    "TxTfrCnt":                 "Tx Transfer Count",
+    "PriceUSD": "BTC Price",
+    "RealizedPrice_Est": "Est. Realized Price",
+    "CapMVRVCur": "MVRV",
+    "NUPL_Est": "Est. NUPL",
+    "MVRV_Z_Est": "Est. MVRV Z-Score",
+    "MayerMultiple": "Mayer Multiple",
+    "PuellMultiple": "Puell Multiple",
+    "FlowInExNtv": "Inflow",
+    "FlowOutExNtv": "Outflow",
+    "ExchangeNetFlow": "Net Flow",
+    "SplyExNtv": "Exchange Supply",
+    "ExchangeReserveRatio": "Reserve Ratio",
+    "ExchangeInflowStress": "Inflow Stress",
+    "ExchangeOutflowStress": "Outflow Stress",
+    "AdrActCnt": "Active Addresses",
+    "TxCnt": "Tx Count",
+    "TxTfrCnt": "Tx Transfer Count",
     "NetworkActivityComposite": "Network Activity",
-    "FeePressureRatio":         "Fee Pressure",
-    "MinerRevenue_Est":         "Miner Revenue Est.",
-    "HashRate":                 "Hash Rate",
-    "HashrateTrendProxy":       "Hashrate Trend Proxy",
-    "StablecoinSupplyRatio":    "SSR",
+    "FeePressureRatio": "Fee Pressure",
+    "MinerRevenue_Est": "Miner Revenue Est.",
+    "HashRate": "Hash Rate",
+    "HashrateTrendProxy": "Hashrate Trend Proxy",
+    "StablecoinSupplyRatio": "SSR",
 }
 
 # Columns that benefit from a secondary y-axis (second colour group)
@@ -265,11 +280,15 @@ def _plotly_layout(title: str, height: int) -> dict:
         title=dict(
             text=title.upper(),
             font=dict(family=_FONT_MONO, size=10, color=_C_MUTED),
-            x=0.01, y=0.98, xanchor="left", yanchor="top",
+            x=0.01,
+            y=0.98,
+            xanchor="left",
+            yanchor="top",
         ),
         legend=dict(
             orientation="h",
-            x=0, y=-0.12,
+            x=0,
+            y=-0.12,
             font=dict(family=_FONT_MONO, size=9, color=_C_TEXT_SEC),
             bgcolor="rgba(0,0,0,0)",
             bordercolor="rgba(0,0,0,0)",
@@ -358,7 +377,7 @@ def _oc_chart(
     chart_df, available = _prep_chart_df(df, cols)
     if chart_df.empty or not available:
         st.markdown(
-            f"<div style='font-family:{_FONT_MONO};font-size:0.6rem;"
+            f"<div style='font-family:{_FONT_MONO};font-size:0.64rem;"
             f"color:{_C_MUTED};padding:6px 0;text-transform:uppercase'>"
             f"{esc(title)} — veri yetersiz</div>",
             unsafe_allow_html=True,
@@ -385,7 +404,11 @@ def _oc_chart(
         )
         if fill_first and i == 0:
             trace_kwargs["fill"] = "tozeroy"
-            trace_kwargs["fillcolor"] = color.replace("#", "rgba(").rstrip(")")                 if color.startswith("rgba") else f"rgba({int(color[1:3],16)},{int(color[3:5],16)},{int(color[5:7],16)},0.06)"
+            trace_kwargs["fillcolor"] = (
+                color.replace("#", "rgba(").rstrip(")")
+                if color.startswith("rgba")
+                else f"rgba({int(color[1:3],16)},{int(color[3:5],16)},{int(color[5:7],16)},0.06)"
+            )
 
         fig.add_trace(go.Scatter(**trace_kwargs))
 
@@ -415,7 +438,7 @@ def _oc_dual_axis_chart(
     chart_df, available = _prep_chart_df(df, [col_primary, col_secondary])
     if chart_df.empty or col_primary not in available:
         st.markdown(
-            f"<div style='font-family:{_FONT_MONO};font-size:0.6rem;"
+            f"<div style='font-family:{_FONT_MONO};font-size:0.64rem;"
             f"color:{_C_MUTED};padding:6px 0;text-transform:uppercase'>"
             f"{esc(title)} — veri yetersiz</div>",
             unsafe_allow_html=True,
@@ -426,25 +449,31 @@ def _oc_dual_axis_chart(
     layout = _plotly_layout(title, height)
 
     # Primary
-    fig.add_trace(go.Scatter(
-        x=chart_df["time"], y=chart_df[col_primary],
-        name=_COL_LABELS.get(col_primary, col_primary),
-        mode="lines",
-        line=dict(color=_C_ACCENT, width=1.8),
-        yaxis="y1",
-        hovertemplate=f"{_COL_LABELS.get(col_primary, col_primary)}: <b>$%{{y:,.0f}}</b><extra></extra>",
-    ))
+    fig.add_trace(
+        go.Scatter(
+            x=chart_df["time"],
+            y=chart_df[col_primary],
+            name=_COL_LABELS.get(col_primary, col_primary),
+            mode="lines",
+            line=dict(color=_C_ACCENT, width=1.8),
+            yaxis="y1",
+            hovertemplate=f"{_COL_LABELS.get(col_primary, col_primary)}: <b>$%{{y:,.0f}}</b><extra></extra>",
+        )
+    )
 
     # İkinci seri aynı (USD) eksende: ayrı eksen, kesişimleri yanlış gösteriyordu.
     if col_secondary in available:
-        fig.add_trace(go.Scatter(
-            x=chart_df["time"], y=chart_df[col_secondary],
-            name=_COL_LABELS.get(col_secondary, col_secondary),
-            mode="lines",
-            line=dict(color=_C_POSITIVE, width=1.4, dash="dot"),
-            yaxis="y1",
-            hovertemplate=f"{_COL_LABELS.get(col_secondary, col_secondary)}: <b>$%{{y:,.0f}}</b><extra></extra>",
-        ))
+        fig.add_trace(
+            go.Scatter(
+                x=chart_df["time"],
+                y=chart_df[col_secondary],
+                name=_COL_LABELS.get(col_secondary, col_secondary),
+                mode="lines",
+                line=dict(color=_C_POSITIVE, width=1.4, dash="dot"),
+                yaxis="y1",
+                hovertemplate=f"{_COL_LABELS.get(col_secondary, col_secondary)}: <b>$%{{y:,.0f}}</b><extra></extra>",
+            )
+        )
     layout.pop("yaxis2", None)
     layout["yaxis"]["tickprefix"] = "$"
     layout["yaxis"]["tickformat"] = "~s"
@@ -456,6 +485,7 @@ def _oc_dual_axis_chart(
 
 # ─── Panels ───────────────────────────────────────────────────────────────────
 
+
 def _render_overview_panel(
     oc: OnchainAnalytics,
     btc_status: str,
@@ -465,18 +495,23 @@ def _render_overview_panel(
 
     regime_color = _regime_color(oc.regime)
     price = _safe_float(oc.latest.get("PriceUSD"))
-    price_str = _fmt_usd(price, 0) if price else "N/A"
+    price_str = _fmt_usd(price, 0) if price else PLACEHOLDER
 
     score_str = _fmt_score(oc.score)
 
     overview_items = [
-        ("BTC Price",       price_str,                     "PriceUSD",                ""),
-        ("On-Chain Score",  score_str,                     "0–100",                   "var(--accent)"),
-        ("On-Chain Regime", oc.regime,                     "",                        regime_color),
-        ("Source Status",   btc_status.upper(),            "",                        ""),
+        ("BTC Price", price_str, "PriceUSD", ""),
+        ("On-Chain Score", score_str, "0–100", "var(--accent)"),
+        ("On-Chain Regime", oc.regime, "", regime_color),
+        ("Source Status", btc_status.upper(), "", ""),
         # SA-23: skorun dayandığı ortak as-of tarihi; SA-22: metrik kapsamı
-        ("As-of Date",      oc.as_of_date or latest_date or "N/A", f"Son satır {latest_date or 'N/A'}", ""),
-        ("Score Coverage",  f"%{oc.coverage_pct:.0f}" if oc.coverage_pct is not None else "N/A", "Skor bileşenleri", ""),
+        ("As-of Date", oc.as_of_date or latest_date or PLACEHOLDER, f"Son satır {latest_date or PLACEHOLDER}", ""),
+        (
+            "Score Coverage",
+            f"%{oc.coverage_pct:.0f}" if oc.coverage_pct is not None else PLACEHOLDER,
+            "Skor bileşenleri",
+            "",
+        ),
     ]
     _render_metric_row(overview_items, cols=6)
 
@@ -485,23 +520,28 @@ def _render_valuation_panel(oc: OnchainAnalytics, df_computed: Optional[pd.DataF
     _section_header("Valuation Layer", "Valuation Panel")
 
     latest = oc.latest
-    mvrv        = _safe_float(latest.get("CapMVRVCur"))
-    nupl        = _safe_float(latest.get("NUPL_Est"))
-    rcap        = _safe_float(latest.get("CapRealized_Est"))
-    rprice      = _safe_float(latest.get("RealizedPrice_Est"))
-    mvrv_z      = _safe_float(latest.get("MVRV_Z_Est"))
-    mayer       = _safe_float(latest.get("MayerMultiple"))
-    mcap        = _safe_float(latest.get("CapMrktCurUSD"))
+    mvrv = _safe_float(latest.get("CapMVRVCur"))
+    nupl = _safe_float(latest.get("NUPL_Est"))
+    rcap = _safe_float(latest.get("CapRealized_Est"))
+    rprice = _safe_float(latest.get("RealizedPrice_Est"))
+    mvrv_z = _safe_float(latest.get("MVRV_Z_Est"))
+    mayer = _safe_float(latest.get("MayerMultiple"))
+    mcap = _safe_float(latest.get("CapMrktCurUSD"))
 
     items = [
-        ("MVRV",                   _fmt_num(mvrv, 2) if mvrv else "N/A",          "Coin Metrics",           ""),
+        ("MVRV", _fmt_num(mvrv, 2) if mvrv else PLACEHOLDER, "Coin Metrics", ""),
         # SA-64: NUPL = 1 − 1/MVRV ve Realized Cap = MCap / MVRV kesin özdeşliklerdir (tahmin değil).
-        ("NUPL (Derived)",         _fmt_num(nupl, 4) if nupl is not None else "N/A", "Exact: 1 − 1/MVRV",  ""),
-        ("Realized Cap (Derived)", _fmt_usd(rcap) if rcap else "N/A",             "Exact: MCap / MVRV",     ""),
-        ("Realized Price (Derived)", _fmt_usd(rprice, 0) if rprice else "N/A",    "Realized Cap / Supply",  ""),
-        ("Estimated MVRV Z-Score", _fmt_num(mvrv_z, 2) if mvrv_z is not None else "N/A", "Derived",        "var(--warning)" if mvrv_z and mvrv_z > 5 else ""),
-        ("Mayer Multiple",         _fmt_ratio(mayer, 3) if mayer else "N/A",      "Price / MA200",          ""),
-        ("Market Cap",             _fmt_usd(mcap) if mcap else "N/A",             "Coin Metrics",           ""),
+        ("NUPL (Derived)", _fmt_num(nupl, 4) if nupl is not None else PLACEHOLDER, "Exact: 1 − 1/MVRV", ""),
+        ("Realized Cap (Derived)", _fmt_usd(rcap) if rcap else PLACEHOLDER, "Exact: MCap / MVRV", ""),
+        ("Realized Price (Derived)", _fmt_usd(rprice, 0) if rprice else PLACEHOLDER, "Realized Cap / Supply", ""),
+        (
+            "Estimated MVRV Z-Score",
+            _fmt_num(mvrv_z, 2) if mvrv_z is not None else PLACEHOLDER,
+            "Derived",
+            "var(--warning)" if mvrv_z and mvrv_z > 5 else "",
+        ),
+        ("Mayer Multiple", _fmt_ratio(mayer, 3) if mayer else PLACEHOLDER, "Price / MA200", ""),
+        ("Market Cap", _fmt_usd(mcap) if mcap else PLACEHOLDER, "Coin Metrics", ""),
     ]
     _render_metric_row(items, cols=4)
 
@@ -524,12 +564,12 @@ def _render_exchange_panel(oc: OnchainAnalytics, df_computed: Optional[pd.DataFr
     _section_header("Exchange Flow Layer", "Exchange Flow Panel")
 
     latest = oc.latest
-    enf     = _safe_float(latest.get("ExchangeNetFlow"))
-    err     = _safe_float(latest.get("ExchangeReserveRatio"))
-    eis     = _safe_float(latest.get("ExchangeInflowStress"))
-    eos     = _safe_float(latest.get("ExchangeOutflowStress"))
+    enf = _safe_float(latest.get("ExchangeNetFlow"))
+    err = _safe_float(latest.get("ExchangeReserveRatio"))
+    eis = _safe_float(latest.get("ExchangeInflowStress"))
+    eos = _safe_float(latest.get("ExchangeOutflowStress"))
     sply_ex = _safe_float(latest.get("SplyExNtv"))
-    inflow  = _safe_float(latest.get("FlowInExNtv"))
+    inflow = _safe_float(latest.get("FlowInExNtv"))
     outflow = _safe_float(latest.get("FlowOutExNtv"))
 
     def _flow_color(v: Optional[float], positive_is_bad: bool) -> str:
@@ -540,13 +580,23 @@ def _render_exchange_panel(oc: OnchainAnalytics, df_computed: Optional[pd.DataFr
         return "var(--positive)" if v > 0 else "var(--negative)"
 
     items = [
-        ("Exchange Net Flow",      _fmt_btc(enf) if enf is not None else "N/A",   "In - Out",               _flow_color(enf, True)),
-        ("Exchange Reserve Ratio", _fmt_ratio(err, 4) if err else "N/A",           "SplyEx / SplyCur",       ""),
-        ("Exchange Inflow Stress", _fmt_ratio(eis, 2) if eis else "N/A",           "vs MA30",                "var(--negative)" if eis and eis > 1.5 else ""),
-        ("Exchange Outflow Stress",_fmt_ratio(eos, 2) if eos else "N/A",           "vs MA30",                "var(--positive)" if eos and eos > 1.5 else ""),
-        ("Exchange Supply",        _fmt_btc(sply_ex) if sply_ex else "N/A",        "SplyExNtv",              ""),
-        ("Inflow (FlowInExNtv)",   _fmt_btc(inflow) if inflow is not None else "N/A", "",                    ""),
-        ("Outflow (FlowOutExNtv)", _fmt_btc(outflow) if outflow is not None else "N/A", "",                  ""),
+        ("Exchange Net Flow", _fmt_btc(enf) if enf is not None else PLACEHOLDER, "In - Out", _flow_color(enf, True)),
+        ("Exchange Reserve Ratio", _fmt_ratio(err, 4) if err else PLACEHOLDER, "SplyEx / SplyCur", ""),
+        (
+            "Exchange Inflow Stress",
+            _fmt_ratio(eis, 2) if eis else PLACEHOLDER,
+            "vs MA30",
+            "var(--negative)" if eis and eis > 1.5 else "",
+        ),
+        (
+            "Exchange Outflow Stress",
+            _fmt_ratio(eos, 2) if eos else PLACEHOLDER,
+            "vs MA30",
+            "var(--positive)" if eos and eos > 1.5 else "",
+        ),
+        ("Exchange Supply", _fmt_btc(sply_ex) if sply_ex else PLACEHOLDER, "SplyExNtv", ""),
+        ("Inflow (FlowInExNtv)", _fmt_btc(inflow) if inflow is not None else PLACEHOLDER, "", ""),
+        ("Outflow (FlowOutExNtv)", _fmt_btc(outflow) if outflow is not None else PLACEHOLDER, "", ""),
     ]
     _render_metric_row(items, cols=4)
 
@@ -557,26 +607,36 @@ def _render_miner_network_panel(oc: OnchainAnalytics, df_computed: Optional[pd.D
     _section_header("Miner & Network Layer", "Miner / Network Panel")
 
     latest = oc.latest
-    puell   = _safe_float(latest.get("PuellMultiple"))
-    mr_est  = _safe_float(latest.get("MinerRevenue_Est"))
-    htp     = _safe_float(latest.get("HashrateTrendProxy"))
-    hr      = _safe_float(latest.get("HashRate"))
-    nac     = _safe_float(latest.get("NetworkActivityComposite"))
-    fpr     = _safe_float(latest.get("FeePressureRatio"))
-    adr     = _safe_float(latest.get("AdrActCnt"))
-    txcnt   = _safe_float(latest.get("TxCnt"))
-    tftcnt  = _safe_float(latest.get("TxTfrCnt"))
+    puell = _safe_float(latest.get("PuellMultiple"))
+    mr_est = _safe_float(latest.get("MinerRevenue_Est"))
+    htp = _safe_float(latest.get("HashrateTrendProxy"))
+    hr = _safe_float(latest.get("HashRate"))
+    nac = _safe_float(latest.get("NetworkActivityComposite"))
+    fpr = _safe_float(latest.get("FeePressureRatio"))
+    adr = _safe_float(latest.get("AdrActCnt"))
+    txcnt = _safe_float(latest.get("TxCnt"))
+    tftcnt = _safe_float(latest.get("TxTfrCnt"))
 
     items = [
-        ("Puell Multiple",          _fmt_ratio(puell, 3) if puell else "N/A",          "IssTotUSD / MA365",       ""),
-        ("Miner Revenue Estimate",  _fmt_usd(mr_est) if mr_est else "N/A",             "IssTotUSD + Fees×Price",  ""),
-        ("Hashrate Trend Proxy",    _fmt_ratio(htp, 4) if htp else "N/A",              "MA30 / MA60",             "var(--positive)" if htp and htp > 1.0 else "var(--warning)"),
-        ("Hash Rate",               _fmt_num(hr) if hr else "N/A",                     "HashRate",                ""),
-        ("Network Activity",        _fmt_num(nac, 3) if nac is not None else "N/A",    "Z-Score composite",       ""),
-        ("Fee Pressure Ratio",      _fmt_num(fpr, 6) if fpr else "N/A",               "FeeTotNtv / TxCnt",       ""),
-        ("Active Addresses",        _fmt_num(adr) if adr else "N/A",                   "AdrActCnt",               ""),
-        ("TxCnt",                   _fmt_num(txcnt) if txcnt else "N/A",               "",                        ""),
-        ("TxTfrCnt",                _fmt_num(tftcnt) if tftcnt else "N/A",             "",                        ""),
+        ("Puell Multiple", _fmt_ratio(puell, 3) if puell else PLACEHOLDER, "IssTotUSD / MA365", ""),
+        ("Miner Revenue Estimate", _fmt_usd(mr_est) if mr_est else PLACEHOLDER, "IssTotUSD + Fees×Price", ""),
+        (
+            "Hashrate Trend Proxy",
+            _fmt_ratio(htp, 4) if htp else PLACEHOLDER,
+            "MA30 / MA60",
+            "var(--positive)" if htp and htp > 1.0 else "var(--warning)",
+        ),
+        (
+            "Hash Rate",
+            f"{hashrate_ehs(hr):,.1f} EH/s" if hashrate_ehs(hr) is not None else PLACEHOLDER,
+            "HashRate (EH/s)",
+            "",
+        ),
+        ("Network Activity", _fmt_num(nac, 3) if nac is not None else PLACEHOLDER, "Z-Score composite", ""),
+        ("Fee Pressure Ratio", _fmt_num(fpr, 6) if fpr else PLACEHOLDER, "FeeTotNtv / TxCnt", ""),
+        ("Active Addresses", _fmt_num(adr) if adr else PLACEHOLDER, "AdrActCnt", ""),
+        ("TxCnt", _fmt_num(txcnt) if txcnt else PLACEHOLDER, "", ""),
+        ("TxTfrCnt", _fmt_num(tftcnt) if tftcnt else PLACEHOLDER, "", ""),
     ]
     _render_metric_row(items, cols=4)
 
@@ -625,16 +685,14 @@ def _render_stablecoin_panel(
         combined = usdc_cap
 
     items = [
-        ("Stablecoin Supply Ratio",    _fmt_ratio(ssr, 2) if ssr else "N/A",       "BTC MCap / Stable MCap",  ""),
-        ("USDT Market Cap",            _fmt_usd(usdt_cap) if usdt_cap else "N/A",  "Coin Metrics",            ""),
-        ("USDC Market Cap",            _fmt_usd(usdc_cap) if usdc_cap else "N/A",  "Coin Metrics",            ""),
-        ("Combined Stablecoin MCap",   _fmt_usd(combined) if combined else "N/A",  "USDT + USDC",             ""),
+        ("Stablecoin Supply Ratio", _fmt_ratio(ssr, 2) if ssr else PLACEHOLDER, "BTC MCap / Stable MCap", ""),
+        ("USDT Market Cap", _fmt_usd(usdt_cap) if usdt_cap else PLACEHOLDER, "Coin Metrics", ""),
+        ("USDC Market Cap", _fmt_usd(usdc_cap) if usdc_cap else PLACEHOLDER, "Coin Metrics", ""),
+        ("Combined Stablecoin MCap", _fmt_usd(combined) if combined else PLACEHOLDER, "USDT + USDC", ""),
     ]
     _render_metric_row(items, cols=4)
 
     # charts rendered in the unified section below
-
-
 
 
 def _render_charts_section(df_computed: Optional[pd.DataFrame]) -> None:
@@ -661,38 +719,51 @@ def _render_charts_section(df_computed: Optional[pd.DataFrame]) -> None:
         r1c1, r1c2 = st.columns(2)
         with r1c1:
             _oc_dual_axis_chart(
-                df_computed, "PriceUSD", "RealizedPrice_Est",
-                "PriceUSD + Estimated Realized Price", height=260,
+                df_computed,
+                "PriceUSD",
+                "RealizedPrice_Est",
+                "PriceUSD + Estimated Realized Price",
+                height=260,
             )
         with r1c2:
             _oc_chart(
-                df_computed, ["MVRV_Z_Est"],
-                "Estimated MVRV Z-Score", height=260,
+                df_computed,
+                ["MVRV_Z_Est"],
+                "Estimated MVRV Z-Score",
+                height=260,
             )
 
         r2c1, r2c2 = st.columns(2)
         with r2c1:
             _oc_chart(
-                df_computed, ["CapMVRVCur", "NUPL_Est"],
-                "MVRV + Estimated NUPL", height=260,
+                df_computed,
+                ["CapMVRVCur", "NUPL_Est"],
+                "MVRV + Estimated NUPL",
+                height=260,
                 use_secondary=True,
             )
         with r2c2:
             _oc_chart(
-                df_computed, ["PuellMultiple"],
-                "Puell Multiple", height=260,
+                df_computed,
+                ["PuellMultiple"],
+                "Puell Multiple",
+                height=260,
             )
 
         r3c1, r3c2 = st.columns(2)
         with r3c1:
             _oc_chart(
-                df_computed, ["MayerMultiple"],
-                "Mayer Multiple", height=260,
+                df_computed,
+                ["MayerMultiple"],
+                "Mayer Multiple",
+                height=260,
             )
         with r3c2:
             _oc_chart(
-                df_computed, ["NUPL_Est"],
-                "Estimated NUPL", height=260,
+                df_computed,
+                ["NUPL_Est"],
+                "Estimated NUPL",
+                height=260,
             )
 
         # ── Row 4: Exchange Flow ──────────────────────────────────────────
@@ -705,33 +776,43 @@ def _render_charts_section(df_computed: Optional[pd.DataFrame]) -> None:
         r4c1, r4c2 = st.columns(2)
         with r4c1:
             _oc_chart(
-                df_computed, ["FlowInExNtv", "FlowOutExNtv"],
-                "Inflow / Outflow", height=260,
+                df_computed,
+                ["FlowInExNtv", "FlowOutExNtv"],
+                "Inflow / Outflow",
+                height=260,
             )
         with r4c2:
             _oc_chart(
-                df_computed, ["ExchangeNetFlow"],
-                "Exchange Net Flow", height=260,
+                df_computed,
+                ["ExchangeNetFlow"],
+                "Exchange Net Flow",
+                height=260,
                 zero_line=True,
             )
 
         r5c1, r5c2 = st.columns(2)
         with r5c1:
             _oc_chart(
-                df_computed, ["SplyExNtv"],
-                "Exchange Supply (SplyExNtv)", height=260,
+                df_computed,
+                ["SplyExNtv"],
+                "Exchange Supply (SplyExNtv)",
+                height=260,
             )
         with r5c2:
             _oc_chart(
-                df_computed, ["ExchangeReserveRatio"],
-                "Exchange Reserve Ratio", height=260,
+                df_computed,
+                ["ExchangeReserveRatio"],
+                "Exchange Reserve Ratio",
+                height=260,
             )
 
         r6c1, r6c2 = st.columns(2)
         with r6c1:
             _oc_chart(
-                df_computed, ["ExchangeInflowStress", "ExchangeOutflowStress"],
-                "Exchange Stress", height=260,
+                df_computed,
+                ["ExchangeInflowStress", "ExchangeOutflowStress"],
+                "Exchange Stress",
+                height=260,
                 use_secondary=False,
             )
 
@@ -745,39 +826,51 @@ def _render_charts_section(df_computed: Optional[pd.DataFrame]) -> None:
         r7c1, r7c2 = st.columns(2)
         with r7c1:
             _oc_chart(
-                df_computed, ["MinerRevenue_Est"],
-                "Miner Revenue Estimate", height=260,
+                df_computed,
+                ["MinerRevenue_Est"],
+                "Miner Revenue Estimate",
+                height=260,
             )
         with r7c2:
             _oc_chart(
-                df_computed, ["HashrateTrendProxy"],
-                "Hashrate Trend Proxy", height=260,
+                df_computed,
+                ["HashrateTrendProxy"],
+                "Hashrate Trend Proxy",
+                height=260,
             )
 
         r8c1, r8c2 = st.columns(2)
         with r8c1:
             _oc_chart(
-                df_computed, ["NetworkActivityComposite"],
-                "Network Activity Composite", height=260,
+                df_computed,
+                ["NetworkActivityComposite"],
+                "Network Activity Composite",
+                height=260,
                 zero_line=True,
             )
         with r8c2:
             _oc_chart(
-                df_computed, ["AdrActCnt"],
-                "Active Addresses", height=260,
+                df_computed,
+                ["AdrActCnt"],
+                "Active Addresses",
+                height=260,
             )
 
         r9c1, r9c2 = st.columns(2)
         with r9c1:
             _oc_chart(
-                df_computed, ["TxCnt", "TxTfrCnt"],
-                "TxCnt / TxTfrCnt", height=260,
+                df_computed,
+                ["TxCnt", "TxTfrCnt"],
+                "TxCnt / TxTfrCnt",
+                height=260,
                 use_secondary=True,
             )
         with r9c2:
             _oc_chart(
-                df_computed, ["HashRate"],
-                "Hash Rate", height=260,
+                df_computed,
+                ["HashRate"],
+                "Hash Rate",
+                height=260,
             )
 
         # ── Row 10: Stablecoin ────────────────────────────────────────────
@@ -790,9 +883,12 @@ def _render_charts_section(df_computed: Optional[pd.DataFrame]) -> None:
         r10c1, _ = st.columns(2)
         with r10c1:
             _oc_chart(
-                df_computed, ["StablecoinSupplyRatio"],
-                "Stablecoin Supply Ratio", height=260,
+                df_computed,
+                ["StablecoinSupplyRatio"],
+                "Stablecoin Supply Ratio",
+                height=260,
             )
+
 
 def _render_driver_summary(oc: OnchainAnalytics) -> None:
     _section_header("Driver Summary", "On-Chain Signal Breakdown")
@@ -867,7 +963,7 @@ def _render_driver_summary(oc: OnchainAnalytics) -> None:
         st.markdown(
             f"<div style='padding:10px 12px;border-radius:var(--r-sm);"
             f"border:1px solid rgba(100,140,185,0.18);background:rgba(255,255,255,0.02)'>"
-            f"<div style='font-family:var(--font-mono);font-size:0.6rem;"
+            f"<div style='font-family:var(--font-mono);font-size:0.64rem;"
             f"letter-spacing:0.12em;text-transform:uppercase;"
             f"color:var(--text-muted);margin-bottom:6px'>Uyarılar / Eksik Veri</div>"
             f"{warn_rows}</div>",
@@ -877,6 +973,7 @@ def _render_driver_summary(oc: OnchainAnalytics) -> None:
 
 # ─── Data preparation with caching ───────────────────────────────────────────
 
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def _load_and_compute(force_refresh: bool = False):
     """
@@ -885,16 +982,15 @@ def _load_and_compute(force_refresh: bool = False):
     Returns (oc, btc_result, usdt_result, usdc_result, df_computed_json_safe).
     """
     results = load_all_onchain(force_refresh=force_refresh)
-    btc_r   = results["btc"]
-    usdt_r  = results["usdt"]
-    usdc_r  = results["usdc"]
+    btc_r = results["btc"]
+    usdt_r = results["usdt"]
+    usdc_r = results["usdc"]
 
     # Build analytics
     usdt_df = usdt_r.df if not usdt_r.df.empty else None
     usdc_df = usdc_r.df if not usdc_r.df.empty else None
 
-    from domain.onchain_analytics import build_onchain_analytics, _compute_metrics
-    import numpy as np
+    from domain.onchain_analytics import _compute_metrics
 
     oc = build_onchain_analytics(btc_r.df, usdt_df, usdc_df)
 
@@ -908,6 +1004,7 @@ def _load_and_compute(force_refresh: bool = False):
             if "time" in df_sorted.columns:
                 df_sorted["time"] = pd.to_datetime(df_sorted["time"], errors="coerce")
                 df_sorted = df_sorted.sort_values("time").reset_index(drop=True)
+
             # Normalize stable DFs time columns to same dtype before passing to _compute_metrics
             def _ensure_datetime(sdf):
                 if sdf is None or sdf.empty:
@@ -916,11 +1013,13 @@ def _load_and_compute(force_refresh: bool = False):
                 if "time" in s.columns:
                     s["time"] = pd.to_datetime(s["time"], errors="coerce")
                 return s
+
             usdt_df_norm = _ensure_datetime(usdt_df)
             usdc_df_norm = _ensure_datetime(usdc_df)
             df_computed = _compute_metrics(df_sorted, usdt_df_norm, usdc_df_norm, warnings_tmp, derived_tmp)
         except Exception as _exc:  # noqa: BLE001
             import traceback
+
             traceback.print_exc()
             df_computed = btc_r.df.copy()
 
@@ -928,6 +1027,7 @@ def _load_and_compute(force_refresh: bool = False):
 
 
 # ─── Main render function ─────────────────────────────────────────────────────
+
 
 def render_onchain_tab() -> None:
     """
@@ -938,9 +1038,9 @@ def render_onchain_tab() -> None:
         '<div class="s-kicker">On-Chain Intelligence</div>'
         '<div class="s-title">ON-CHAIN DASHBOARD</div>'
         '<div class="s-subtitle">'
-        'Coin Metrics Community API günlük verilerinden türetilmiş BTC on-chain / valuation / '
-        'exchange / miner / network metrikleri. Veriler günlük frekansta güncellenir.'
-        '</div>',
+        "Coin Metrics Community API günlük verilerinden türetilmiş BTC on-chain / valuation / "
+        "exchange / miner / network metrikleri. Veriler günlük frekansta güncellenir."
+        "</div>",
         unsafe_allow_html=True,
     )
     st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
@@ -953,13 +1053,17 @@ def render_onchain_tab() -> None:
             use_container_width=True,
         )
 
+    if force_refresh and hasattr(_load_and_compute, "clear"):
+        # O-21: force_refresh önbellek anahtarındaydı; sonraki rerun eski sonucu geri getiriyordu.
+        # Önbellek temizlenir, böylece taze sonuç sonraki rerun'larda da kullanılır.
+        _load_and_compute.clear()
+
     with st.spinner("On-chain veriler hazırlanıyor…"):
         try:
-            oc, btc_r, usdt_r, usdc_r, df_computed = _load_and_compute(
-                force_refresh=bool(force_refresh)
-            )
+            oc, btc_r, usdt_r, usdc_r, df_computed = _load_and_compute(force_refresh=bool(force_refresh))
         except Exception as exc:  # noqa: BLE001
-            st.error(f"On-chain veri yüklenirken hata: {exc}")
+            _LOGGER.warning("On-chain veri yüklenemedi: %s", redact_secrets(exc))
+            st.error(f"On-chain veri yüklenirken hata ({type(exc).__name__}). Ayrıntı sunucu logunda.")
             return
 
     btc_status = btc_r.source_status
@@ -976,7 +1080,7 @@ def render_onchain_tab() -> None:
         f"<span style='font-family:var(--font-mono);font-size:0.68rem;color:var(--text-muted)'>USDC</span>"
         f"{_status_badge(usdc_r.source_status)}"
         f"<span style='font-family:var(--font-mono);font-size:0.62rem;color:var(--text-muted);margin-left:8px'>"
-        f"Son güncelleme: {btc_r.fetched_at or 'N/A'}"
+        f"Son güncelleme: {btc_r.fetched_at or PLACEHOLDER}"
         f"</span>"
         f"</div>"
     )
@@ -988,6 +1092,9 @@ def render_onchain_tab() -> None:
         for name, r in (("BTC", btc_r), ("USDT", usdt_r), ("USDC", usdc_r))
         if getattr(r, "stale", False) and r.source_status != "unavailable"
     ]
+    if oc.score is not None and score_as_of_stale(oc.as_of_date):
+        # O-16: son satır taze olsa da skorun hizalandığı tarih eski olabilir.
+        stale_sources.append(f"Skor tarihi ({oc.as_of_date or '?'})")
     if stale_sources:
         st.warning("STALE on-chain veri (> 3 gün): " + ", ".join(stale_sources) + ". Skoru dikkatle yorumla.")
 

@@ -2,6 +2,8 @@ import re
 
 from openai import OpenAI
 
+from domain.analytics import etf_flow_if_fresh
+from domain.formatting import PLACEHOLDER, fmt_block_score, fmt_score, fmt_value, is_missing
 from domain.parsers import parse_number
 from domain.thresholds import FUNDING_CAUTION_ABOVE, FUNDING_NEGATIVE_CAUTION_BELOW
 from prompts.strategy_report import build_strategy_report_prompt
@@ -9,26 +11,38 @@ from prompts.strategy_report import build_strategy_report_prompt
 FALLBACK_HEADER = "> Otomatik sablon: AI ciktisi alinamadi/eksik geldi; bu bolum yalnizca ham verilerden uretildi."
 
 
+LLM_TIMEOUT_SECONDS = 60  # P13: SDK varsayılanı 600 sn; UI dakikalarca donmasın
+LLM_MAX_RETRIES = 1  # her yeniden deneme ücretli olabilir
+
+
 def build_openrouter_client(api_key: str) -> OpenAI:
-    return OpenAI(base_url="https://openrouter.ai/api/v1", api_key=api_key)
+    return OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=api_key,
+        timeout=LLM_TIMEOUT_SECONDS,
+        max_retries=LLM_MAX_RETRIES,
+    )
 
 
-def _safe(value, fallback: str = "-") -> str:
-    if value in (None, "", [], {}):
-        return fallback
-    return str(value)
+def _safe(value, fallback: str = PLACEHOLDER) -> str:
+    return fmt_value(value, fallback)
 
 
 def _parse_percent(value) -> float | None:
-    if value in (None, "", "-", "Veri bekleniyor"):
+    if is_missing(value) or value == "Veri bekleniyor":
         return None
     return parse_number(value)
 
 
 def _etf_flow_tone(data: dict) -> tuple[str, float | None]:
     """SA-03: ETF yonu veriden okunur; sabit "destek" cumlesi yok."""
-    flow = parse_number(data.get("ETF_FLOW_TOTAL"))
+    flow = etf_flow_if_fresh(data)  # O-15: bayat akış yön cümlesi üretmez
     if flow is None:
+        if parse_number(data.get("ETF_FLOW_TOTAL")) is not None:
+            return (
+                f"ETF akis verisi bayat ({_safe(data.get('ETF_FLOW_DATE'))}); spot talep teyidi degerlendirilemiyor",
+                None,
+            )
         return "ETF akis verisi yok; spot talep teyidi degerlendirilemiyor", None
     if flow > 0:
         return "spot ETF akisi pozitif ve spot talebi destekliyor", flow
@@ -81,23 +95,12 @@ def _leverage_tone(data: dict) -> str:
 
 
 def _parse_compact_number(value) -> float | None:
-    if value in (None, "", "-", "Veri bekleniyor"):
+    if is_missing(value) or value == "Veri bekleniyor":
         return None
-    text = str(value).replace("$", "").replace(",", "").strip().upper()
-    multiplier = 1.0
-    if text.endswith("T"):
-        multiplier = 1e12
-        text = text[:-1]
-    elif text.endswith("B"):
-        multiplier = 1e9
-        text = text[:-1]
-    elif text.endswith("M"):
-        multiplier = 1e6
-        text = text[:-1]
-    try:
-        return float(text) * multiplier
-    except ValueError:
-        return None
+    text = str(value).strip().upper()
+    multiplier = {"T": 1e12, "B": 1e9, "M": 1e6}.get(text[-1:], 1.0)
+    number = parse_number(text[:-1] if multiplier != 1.0 else text)
+    return None if number is None else number * multiplier
 
 
 def _change_phrase(value) -> str:
@@ -113,7 +116,7 @@ def _change_phrase(value) -> str:
 def _relative_altcoin_summary(data: dict, period_key: str) -> str:
     btc_move = _parse_percent(data.get(f"BTC_{period_key}"))
     if btc_move is None:
-        return "-"
+        return PLACEHOLDER
     labels = []
     for sym in ("ETH", "SOL", "BNB", "XRP", "ADA", "AVAX", "DOT", "LINK"):
         alt_move = _parse_percent(data.get(f"{sym}_{period_key}"))
@@ -122,7 +125,7 @@ def _relative_altcoin_summary(data: dict, period_key: str) -> str:
         diff = alt_move - btc_move
         tone = "BTC'den guclu" if diff > 0.35 else "BTC'ye yakin" if diff >= -0.35 else "BTC'den zayif"
         labels.append(f"{sym} {data.get(f'{sym}_{period_key}', '-')} ({tone}, {diff:+.2f} puan)")
-    return "; ".join(labels) if labels else "-"
+    return "; ".join(labels) if labels else PLACEHOLDER
 
 
 def _breadth_ratio_summary(data: dict) -> str:
@@ -131,7 +134,7 @@ def _breadth_ratio_summary(data: dict) -> str:
     total3 = data.get("TOTAL3_CAP_NUM") or _parse_compact_number(data.get("TOTAL3_CAP"))
     others = data.get("OTHERS_CAP_NUM") or _parse_compact_number(data.get("OTHERS_CAP"))
     if not total:
-        return "-"
+        return PLACEHOLDER
     parts = []
     if total2:
         parts.append(f"TOTAL2/TOTAL %{(total2 / total) * 100:.1f}")
@@ -139,7 +142,7 @@ def _breadth_ratio_summary(data: dict) -> str:
         parts.append(f"TOTAL3/TOTAL %{(total3 / total) * 100:.1f}")
     if others is not None:
         parts.append(f"OTHERS/TOTAL %{(others / total) * 100:.1f}")
-    return " | ".join(parts) if parts else "-"
+    return " | ".join(parts) if parts else PLACEHOLDER
 
 
 def _normalize_content_part(part) -> str:
@@ -197,7 +200,7 @@ def _fallback_x_thread(data: dict, analytics: dict) -> str:
     scores = analytics.get("scores", {})
     weekly_alt_summary = _relative_altcoin_summary(data, "7D")
     items = [
-        f"1/5 Rejim {scores.get('overall', '-')}/100. Ana cikarim: {_safe(scores.get('summary'))}. Bias {_safe(scores.get('bias'))}.",
+        f"1/5 Rejim {fmt_score(scores.get('overall'), scores.get('available'))}. Ana cikarim: {_safe(scores.get('summary'))}. Bias {_safe(scores.get('bias'))}.",
         f"2/5 Makro: SP500 {_safe(data.get('SP500'))} ({_safe(data.get('SP500_C'))}), NASDAQ {_safe(data.get('NASDAQ'))} ({_safe(data.get('NASDAQ_C'))}), DXY {_safe(data.get('DXY'))}, US10Y {_safe(data.get('US10Y'))}, VIX {_safe(data.get('VIX'))}.",
         f"3/5 BTC ve turev: BTC {_safe(data.get('BTC_P'))} | 24s {_safe(data.get('BTC_C'))} | 7g {_safe(data.get('BTC_7D'))}; funding {_safe(data.get('FR'))}, OI {_safe(data.get('OI'))}, L/S {_safe(data.get('LS_Ratio'))}, Taker {_safe(data.get('Taker'))}.",
         f"4/5 Flow ve breadth: ETF {_safe(data.get('ETF_FLOW_TOTAL'))}, Stable.C.D {_safe(data.get('STABLE_C_D'))}, USDT.D {_safe(data.get('USDT_D'))}; {_breadth_ratio_summary(data)}. Altcoinlerin BTC'ye gore 7g dagilimi: {weekly_alt_summary}.",
@@ -212,7 +215,7 @@ def _fallback_terminal_report(data: dict, brief: dict, analytics: dict) -> str:
     macro_breadth = participation.get("subfactors", {}).get("macro", {})
     crypto_breadth = participation.get("subfactors", {}).get("crypto", {})
     news = data.get("NEWS", [])
-    top_news = news[0].get("title") if news else "-"
+    top_news = news[0].get("title") if news else None
     weekly_alt_summary = _relative_altcoin_summary(data, "7D")
     daily_alt_summary = _relative_altcoin_summary(data, "C")
     breadth_ratio_summary = _breadth_ratio_summary(data)
@@ -236,7 +239,7 @@ def _fallback_terminal_report(data: dict, brief: dict, analytics: dict) -> str:
             f"ETF tarafinda {_safe(data.get('ETF_FLOW_DATE'))} tarihli toplam net akim {_safe(data.get('ETF_FLOW_TOTAL'))} ve kaynak {_safe(data.get('ETF_FLOW_SOURCE'))}. Stablecoin tarafinda toplam buyukluk {_safe(data.get('Total_Stable'))}, USDT {_safe(data.get('USDT_MCap'))}, USDC {_safe(data.get('USDC_MCap'))}, DAI {_safe(data.get('DAI_MCap'))}; Stable.C.D {_safe(data.get('STABLE_C_D'))}, USDT.D {_safe(data.get('USDT_D'))}, USDT'nin stablecoin icindeki payi {_safe(data.get('USDT_Dom_Stable'))}. Altcoin akiminda 7 gunluk tabloda BTC'ye gore goreli performans: {weekly_alt_summary}. Son 24 saatlik tabloda goreli dagilim: {daily_alt_summary}. Okuma: {_etf_flow_tone(data)[0]}. Neden onemli: spot ETF talebi ve stablecoin likiditesi ile altcoinlerin BTC'ye gore dagilimi risk istahinin ne kadar yayildigini gosterir.",
             "",
             "### Macro Breadth ve Crypto Breadth",
-            f"Makro katilim tarafinda macro breadth {_safe(macro_breadth.get('score'))}/100 ile buyuk endekslerin ve proxy ETF'lerin harekete ne kadar genis tabanli katildigini olcuyor. Kripto tarafinda crypto breadth {_safe(crypto_breadth.get('score'))}/100 ve composite participation {_safe(participation.get('score'))}/100; sermayenin BTC disina yayilip yayilmadigini gosteriyor. Ham oranlara bakildiginda {breadth_ratio_summary}; BTC dominansi {_safe(data.get('Dom'))}, ETH dominansi {_safe(data.get('ETH_Dom'))}. Neden onemli: fiyat yukselirken katilim daralirsa hareket daha kirilgan ve daha secici hale gelir.",
+            f"Makro katilim tarafinda macro breadth {fmt_block_score(macro_breadth)} ile buyuk endekslerin ve proxy ETF'lerin harekete ne kadar genis tabanli katildigini olcuyor. Kripto tarafinda crypto breadth {fmt_block_score(crypto_breadth)} ve composite participation {fmt_block_score(participation)}; sermayenin BTC disina yayilip yayilmadigini gosteriyor. Ham oranlara bakildiginda {breadth_ratio_summary}; BTC dominansi {_safe(data.get('Dom'))}, ETH dominansi {_safe(data.get('ETH_Dom'))}. Neden onemli: fiyat yukselirken katilim daralirsa hareket daha kirilgan ve daha secici hale gelir.",
             "",
             "### Ekonomik Takvim ve Olasi Etkiler",
             f"Takvim kaynagi {_safe(data.get('ECONOMIC_CALENDAR_SOURCE'))}. En yakin yuksek etkili veriler, faiz ve dolar beklentileri uzerinden once DXY/VIX'i, ardindan da BTC oynakligini etkileyebilir. Neden onemli: veri surprizi, spot akim ve turev konumlanmasinin yonunu ayni gun icinde degistirebilir.",
@@ -280,6 +283,56 @@ def _parse_report_payload(content, data: dict, brief: dict, analytics: dict) -> 
     }
 
 
+def normalize_report_payload(report, *, data: dict, brief: dict | None, analytics: dict) -> dict:
+    """Tek rapor normalize fonksiyonu (K11). UI ve notify yalnızca bunu kullanır.
+
+    - Bayraklar (``fallback_used``, ``fallback_reason``, ``missing_tags``, ``validation_warnings``) korunur.
+    - Eksik bölüm şablonla doldurulur ve ``fallback_used`` işaretlenir (sessiz fallback yok, SA-03).
+    - Şablon başlığı yalnızca terminal raporunun kendisi şablonsa eklenir; gerçek AI metnine eklenmez.
+    """
+    brief = brief or {}
+    if not isinstance(report, dict):
+        return {
+            "terminal_report": f"{FALLBACK_HEADER}\n\n{_fallback_terminal_report(data, brief, analytics)}",
+            "x_lead": _fallback_x_lead(data, analytics),
+            "x_thread": _fallback_x_thread(data, analytics),
+            "raw": str(report or "").strip(),
+            "fallback_used": True,
+            "fallback_reason": "ai_error",
+            "missing_tags": ["terminal_report", "x_lead", "x_thread"],
+            "validation_warnings": [],
+        }
+
+    missing = [str(tag) for tag in (report.get("missing_tags") or [])]
+    sections = {}
+    for tag, builder in (
+        ("terminal_report", lambda: _fallback_terminal_report(data, brief, analytics)),
+        ("x_lead", lambda: _fallback_x_lead(data, analytics)),
+        ("x_thread", lambda: _fallback_x_thread(data, analytics)),
+    ):
+        text = str(report.get(tag) or "").strip()
+        if not text:
+            text = builder()
+            if tag not in missing:
+                missing.append(tag)
+        sections[tag] = text
+
+    fallback_used = bool(report.get("fallback_used")) or bool(missing)
+    terminal = sections["terminal_report"]
+    if "terminal_report" in missing and FALLBACK_HEADER not in terminal:
+        terminal = f"{FALLBACK_HEADER}\n\n{terminal}"
+    return {
+        "terminal_report": terminal,
+        "x_lead": sections["x_lead"],
+        "x_thread": sections["x_thread"],
+        "raw": str(report.get("raw") or "").strip(),
+        "fallback_used": fallback_used,
+        "fallback_reason": report.get("fallback_reason") or ("missing_tag" if fallback_used else None),
+        "missing_tags": missing,
+        "validation_warnings": [str(w) for w in (report.get("validation_warnings") or [])],
+    }
+
+
 _ETF_POSITIVE_WORDS = ("giris", "giriş", "pozitif", "inflow", "destek")
 _ETF_NEGATIVE_WORDS = ("cikis", "çıkış", "negatif", "outflow", "baski", "baskı")
 
@@ -287,7 +340,7 @@ _ETF_NEGATIVE_WORDS = ("cikis", "çıkış", "negatif", "outflow", "baski", "bas
 def _validate_report_against_data(report: str, data: dict) -> list[str]:
     """Hafif cikti dogrulamasi: ETF cumlelerinin yonu veriyle celisiyor mu?"""
     warnings: list[str] = []
-    flow = parse_number(data.get("ETF_FLOW_TOTAL"))
+    flow = etf_flow_if_fresh(data)
     if flow is None or flow == 0:
         return warnings
     etf_sentences = [s.lower() for s in re.split(r"(?<=[.!?])\s+", report or "") if "etf" in s.lower()]

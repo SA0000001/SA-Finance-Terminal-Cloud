@@ -280,6 +280,22 @@ def _fetch_one(
     )
 
 
+def score_as_of_stale(as_of_date: Optional[str], today=None) -> bool:
+    """O-16: Skorun dayandığı as-of tarihi yaş sınırını aşıyorsa skor bayattır (son satır taze olsa bile)."""
+    if not as_of_date:
+        return True
+    try:
+        as_of = pd.Timestamp(as_of_date).normalize()
+    except (ValueError, TypeError):
+        return True
+    today_ts = (
+        pd.Timestamp(today).normalize()
+        if today is not None
+        else pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
+    )
+    return (today_ts - as_of).days > ONCHAIN_MAX_DATA_AGE_DAYS
+
+
 def _data_age_days(latest_date: Optional[str]) -> Optional[int]:
     if not latest_date:
         return None

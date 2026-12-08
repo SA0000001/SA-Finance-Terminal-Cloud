@@ -6,7 +6,8 @@ import re
 import ssl
 import string
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,7 @@ import streamlit.runtime as st_runtime
 import yfinance as yf
 from bs4 import BeautifulSoup
 
+from domain.formatting import PLACEHOLDER
 from domain.parsers import parse_number
 from domain.signals import build_orderbook_signal, clear_wall_levels, extract_wall_levels, save_wall_levels
 from services.health import HealthRecorder
@@ -42,7 +44,6 @@ ETF_FLOW_LAYOUTS = (
     tuple(symbol for symbol in ETF_FLOW_COLUMNS if symbol != "MSBT"),
 )
 ETF_PLACEHOLDERS = {"", "-", "—"}
-PLACEHOLDER = "—"
 # OKX /api/v5/rubik/stat/taker-volume yanıt satırı: [ts, sellVol, buyVol]
 OKX_TAKER_SELL_INDEX = 1
 OKX_TAKER_BUY_INDEX = 2
@@ -70,6 +71,13 @@ DATA_PARSE_EXCEPTIONS = (KeyError, TypeError, ValueError, IndexError, ZeroDivisi
 YFINANCE_EXCEPTIONS = (KeyError, TypeError, ValueError, IndexError, requests.RequestException)
 FAST_TTL = 30
 MARKET_TTL = 300
+# Faz 7 (O-22, P13): soğuk önbellekte bile load_terminal_data bu süreyi aşmaz; aşan görev FAIL olur.
+LOAD_BUDGET_SECONDS = 55.0
+VERI_MOTORU_BUDGET_SECONDS = 50.0
+# Ağ zaman aşımları (sn). Uzun timeout × retry zinciri ~412 sn'ye çıkıyordu (O-22).
+JINA_TIMEOUT_SECONDS = 10
+FARSIDE_TIMEOUT_SECONDS = 8
+YF_TIMEOUT_SECONDS = 10
 SENTIMENT_TTL = 1800
 MACRO_TTL = 21600
 ETF_FLOW_DATE_RE = re.compile(r"^\d{2}\s+[A-Za-z]{3}\s+\d{4}$")
@@ -106,6 +114,46 @@ TV_SYMBOL_MAP: dict[str, tuple[str, str]] = {
 }
 
 
+# yfinance yedek sembolleri (O-17): birincil TradingView ile aynı tanım. NASDAQ birincilde NDX olduğu
+# için yedek de ^NDX (önceden ^IXIC — farklı endeks). Emtia değişimi kapanıştan kapanışa hesaplanır.
+YF_INDEX_FALLBACK: dict[str, object] = {
+    "SP500": "^GSPC",
+    "NASDAQ": "^NDX",
+    "DOW": "^DJI",
+    "DAX": "^GDAXI",
+    "FTSE": "^FTSE",
+    "NIKKEI": "^N225",
+    "HSI": "^HSI",
+    "SHCOMP": ("000001.SS", "^SSEC"),
+    "BIST100": "XU100.IS",
+    "VIX": "^VIX",
+}
+YF_COMMODITY_FALLBACK: dict[str, object] = {
+    "GOLD": "GC=F",
+    "SILVER": "SI=F",
+    "OIL": "CL=F",
+    "NATGAS": "NG=F",
+    "COPPER": "HG=F",
+    "WHEAT": "ZW=F",
+}
+YF_FX_FALLBACK: dict[str, object] = {
+    "DXY": "DX-Y.NYB",
+    "EURUSD": "EURUSD=X",
+    "GBPUSD": "GBPUSD=X",
+    "USDJPY": "JPY=X",
+    "USDTRY": "TRY=X",
+    "USDCHF": "CHF=X",
+    "AUDUSD": "AUDUSD=X",
+    "US10Y": "^TNX",
+}
+
+TV_WS_TIMEOUT_SECONDS = 10  # WebSocket bağlantısı için toplam zaman aşımı (saniye; Faz 7: 20 → 10)
+
+
+class TradingViewUnavailable(RuntimeError):
+    """TradingView WebSocket yolu çalıştırılamıyor (ör. websocket-client kurulu değil)."""
+
+
 def _tv_rand(k: int = 12) -> str:
     import random
 
@@ -124,8 +172,9 @@ def _tv_fetch_daily_bars(tv_symbol: str, n_bars: int = 3) -> list[dict]:
     """
     try:
         import websocket as _websocket
-    except ImportError:
-        return []
+    except ImportError as exc:
+        # D3/O-2: Paket yoksa sessizce [] dönülmez; grup sağlık kaydı nedeniyle birlikte FAIL olur.
+        raise TradingViewUnavailable("websocket-client paketi kurulu değil") from exc
 
     bars: list[dict] = []
     cs = f"cs_{_tv_rand()}"
@@ -161,20 +210,20 @@ def _tv_fetch_daily_bars(tv_symbol: str, n_bars: int = 3) -> list[dict]:
         ws.send(_tv_msg("resolve_symbol", [cs, "sds_sym_1", f'={{"symbol":"{tv_symbol}","adjustment":"splits"}}']))
         ws.send(_tv_msg("create_series", [cs, "sds_1", "s1", "sds_sym_1", "1D", n_bars]))
 
-    _WS_TIMEOUT = 20  # WebSocket bağlantısı için toplam zaman aşımı (saniye)
-
     import threading
+
+    app = _websocket.WebSocketApp(
+        "wss://data.tradingview.com/socket.io/websocket?from=chart%2F&date=&type=chart",
+        header={"Origin": "https://www.tradingview.com", "User-Agent": "Mozilla/5.0"},
+        on_open=on_open,
+        on_message=on_message,
+        on_error=lambda ws, e: None,
+        on_close=lambda ws, *a: None,
+    )
 
     def _run_ws():
         try:
-            _websocket.WebSocketApp(
-                "wss://data.tradingview.com/socket.io/websocket?from=chart%2F&date=&type=chart",
-                header={"Origin": "https://www.tradingview.com", "User-Agent": "Mozilla/5.0"},
-                on_open=on_open,
-                on_message=on_message,
-                on_error=lambda ws, e: None,
-                on_close=lambda ws, *a: None,
-            ).run_forever(
+            app.run_forever(
                 # SA-49: TLS sertifika doğrulaması açık.
                 sslopt={"cert_reqs": ssl.CERT_REQUIRED},
                 ping_interval=10,
@@ -185,23 +234,51 @@ def _tv_fetch_daily_bars(tv_symbol: str, n_bars: int = 3) -> list[dict]:
 
     t = threading.Thread(target=_run_ws, daemon=True)
     t.start()
-    t.join(timeout=_WS_TIMEOUT)
+    t.join(timeout=TV_WS_TIMEOUT_SECONDS)
+    if t.is_alive():
+        # P-3: series_completed gelmediyse soket ve thread açık bırakılmaz.
+        try:
+            app.close()
+        except Exception as exc:  # noqa: BLE001
+            LOGGER.warning("TradingView WebSocket kapatılamadı (%s): %s", tv_symbol, type(exc).__name__)
+        t.join(timeout=2)
+        if not done["ok"]:
+            return []
 
     # Zaman aşımı veya hata durumunda bars boş döner; caller None'a düşer
     return bars
 
 
-def _tv_quote(tv_symbol: str) -> dict | None:
+TV_BAR_MAX_AGE_BUSINESS_DAYS = 3
+
+
+def _dedupe_bars(bars: list[dict]) -> list[dict]:
+    """O-18: aynı ``t`` değerli barlardan sonuncusu tutulur ("du" güncellemesi aynı barın daha yeni hali)."""
+    by_time: dict = {}
+    for bar in bars:
+        by_time[bar["t"]] = bar
+    return [by_time[key] for key in sorted(by_time)]
+
+
+def _bar_is_stale(bar_time, now: datetime) -> bool:
+    """Son bar tarihi bugünden ``TV_BAR_MAX_AGE_BUSINESS_DAYS`` iş gününden eskiyse bayat (P3)."""
+    bar_day = datetime.fromtimestamp(float(bar_time), tz=timezone.utc).date()
+    return int(np.busday_count(bar_day, now.astimezone(timezone.utc).date())) > TV_BAR_MAX_AGE_BUSINESS_DAYS
+
+
+def _tv_quote(tv_symbol: str, now: datetime | None = None) -> dict | None:
     """
     TW'den son 2 günlük bar çeker, fiyat ve günlük değişim hesaplar.
-    Döner: {"price": float, "change_pct": float} veya None
+    Döner: {"price": float, "change_pct": float} veya None (veri yok, tekrarlı ya da bayat bar).
     """
-    bars = _tv_fetch_daily_bars(tv_symbol, n_bars=3)
+    bars = _dedupe_bars(_tv_fetch_daily_bars(tv_symbol, n_bars=3))
     if len(bars) < 2:
         return None
-    bars_sorted = sorted(bars, key=lambda b: b["t"])
-    last = bars_sorted[-1]
-    prev = bars_sorted[-2]
+    last = bars[-1]
+    prev = bars[-2]
+    if _bar_is_stale(last["t"], now or datetime.now(timezone.utc)):
+        LOGGER.warning("TradingView bar bayat (%s): son bar %s", tv_symbol, last["t"])
+        return None
     price = last["c"]
     prev_close = prev["c"]
     if not price or not prev_close or prev_close == 0:
@@ -240,7 +317,7 @@ def _load_tv_group(
             f"{key}_C": f"{result['change_pct']:.2f}%",
         }
 
-    with ThreadPoolExecutor(max_workers=min(4, len(keys))) as executor:
+    with ThreadPoolExecutor(max_workers=max(1, min(8, len(keys)))) as executor:
         future_map = {executor.submit(fetch_one, k): k for k in keys}
         for future in as_completed(future_map):
             key = future_map[future]
@@ -298,30 +375,68 @@ def _merge_result_payloads(*payloads: dict | None) -> dict:
     return merged
 
 
+TASK_HEALTH_NAMES = {
+    "base": "Base Market Pipeline",
+    "derivatives": "Derivatives Pipeline",
+    "market_cap": "Market Cap Pipeline",
+    "market": "Market Snapshot Pipeline",
+    "orderbook": "Order Book Pipeline",
+    "stable": "Stablecoin Pipeline",
+    "usdt": "USDT.D Pipeline",
+    "macro": "Macro Pipeline",
+    "onchain": "On-chain Pipeline",
+    "sentiment": "Sentiment Pipeline",
+    "calendar": "Economic Calendar Pipeline",
+}
+
+
 def _task_failure_payload(task_name: str, exc: Exception) -> dict:
     recorder = HealthRecorder()
-    source_map = {
-        "base": "Base Market Pipeline",
-        "derivatives": "Derivatives Pipeline",
-        "market_cap": "Market Cap Pipeline",
-    }
-    recorder.failure(source_map.get(task_name, task_name), _error_message("Task error", exc))
+    recorder.failure(TASK_HEALTH_NAMES.get(task_name, task_name), _error_message("Task error", exc))
     return {"_health": recorder.export()}
 
 
-def _run_parallel_tasks(task_map: dict[str, object], *, max_workers: int = 4) -> dict[str, object]:
+def _record_task_failures(results: dict[str, object], recorder: HealthRecorder, source_names: dict[str, str]) -> None:
+    """_run_parallel_tasks sonucundaki istisnaları sağlık kaydına FAIL olarak yazar (P12, Faz 3)."""
+    for name, result in results.items():
+        if isinstance(result, Exception):
+            LOGGER.warning("Paralel görev hatası (%s): %s", name, type(result).__name__)
+            recorder.failure(
+                source_names.get(name, TASK_HEALTH_NAMES.get(name, name)),
+                _error_message("Task error", f"{type(result).__name__}: {result}"),
+            )
+
+
+def _run_parallel_tasks(
+    task_map: dict[str, object], *, max_workers: int = 4, deadline: float | None = None
+) -> dict[str, object]:
+    """Görevleri paralel çalıştırır; istisna sonuç olarak döner.
+
+    ``deadline`` (time.monotonic) verilirse o ana kadar bitmeyen görev ``TimeoutError`` olur ve beklenmez
+    (Faz 7, P13). Arka planda kalan iş parçacıkları kendi ağ zaman aşımlarıyla sonlanır.
+    """
     if not task_map:
         return {}
 
-    results = {}
-    with ThreadPoolExecutor(max_workers=min(max_workers, len(task_map))) as executor:
+    results: dict[str, object] = {}
+    executor = ThreadPoolExecutor(max_workers=min(max_workers, len(task_map)))
+    try:
         future_map = {executor.submit(task): name for name, task in task_map.items()}
-        for future in as_completed(future_map):
+        timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
+        done, pending = wait(future_map, timeout=timeout)
+        for future in done:
             name = future_map[future]
             try:
                 results[name] = future.result()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 — çağıran FAIL olarak kaydeder (P12)
                 results[name] = exc
+        for future in pending:
+            name = future_map[future]
+            future.cancel()
+            LOGGER.warning("Paralel görev süre bütçesini aştı: %s", name)
+            results[name] = TimeoutError(f"{name}: süre bütçesi aşıldı")
+    finally:
+        executor.shutdown(wait=deadline is None, cancel_futures=True)
     return results
 
 
@@ -346,38 +461,13 @@ def _history_with_latency(symbol: str, *, period: str):
     started_at = time.perf_counter()
     # auto_adjust=True: split/dividend düzeltmesi — vadeli işlemler için gerekli
     # back_adjust=False: geriye dönük fiyat bozulması önlenir (güncel fiyat doğru kalır)
-    history = yf.Ticker(symbol).history(period=period, auto_adjust=True, back_adjust=False)
+    history = yf.Ticker(symbol).history(period=period, auto_adjust=True, back_adjust=False, timeout=YF_TIMEOUT_SECONDS)
     return history, _latency_ms(started_at)
-
-
-# Vadeli işlem rollover'ında günlük değişim bozulmasın diye intraday (1d/1m) kullan
-_FUTURES_INTRADAY_CHANGE = {"CL=F", "GC=F", "SI=F", "NG=F", "HG=F", "ZW=F", "BZ=F"}
-
-
-def _fetch_futures_daily_change(symbol: str) -> float | None:
-    """
-    Vadeli işlem sembolü için günlük değişim yüzdesini intraday veriden hesaplar.
-    Rollover günlerinde eski-yeni kontrat fiyat farkından kaynaklanan
-    yanlış değişim hesabını önler.
-    """
-    try:
-        ticker = yf.Ticker(symbol)
-        # 1 günlük 1 dakikalık bar — open ve son fiyat
-        hist_1m = ticker.history(period="1d", interval="1m", auto_adjust=True)
-        if hist_1m.empty or len(hist_1m) < 2:
-            return None
-        open_price = float(hist_1m["Open"].iloc[0])
-        last_price = float(hist_1m["Close"].iloc[-1])
-        if open_price <= 0:
-            return None
-        return (last_price - open_price) / open_price * 100
-    except Exception:
-        return None
 
 
 def _download_with_latency(symbols, *, period: str):
     started_at = time.perf_counter()
-    data = yf.download(symbols, period=period, progress=False)
+    data = yf.download(symbols, period=period, progress=False, timeout=YF_TIMEOUT_SECONDS)
     return data, _latency_ms(started_at)
 
 
@@ -443,9 +533,10 @@ def _compute_stock_fng() -> dict:
             "STOCK_FNG_NUM": cnn_score,
             "STOCK_FNG": f"{cnn_score} ({_label(cnn_score)})",
             "STOCK_FNG_LABEL": _label(cnn_score),
-            "STOCK_FNG_VIX": 0,
-            "STOCK_FNG_MOM": 0,
-            "STOCK_FNG_BRD": 0,
+            # Faz 5 (K-3): CNN yalnızca bileşik skoru verir; bileşenler bilinmiyor (P1).
+            "STOCK_FNG_VIX": None,
+            "STOCK_FNG_MOM": None,
+            "STOCK_FNG_BRD": None,
             "STOCK_FNG_SOURCE": "CNN",
         }
 
@@ -453,7 +544,9 @@ def _compute_stock_fng() -> dict:
     try:
         tickers = yf.download(
             ["^VIX", "^GSPC", "SPY", "RSP", "TLT", "HYG", "LQD"],
-            period="130d",
+            # P-1: 130d ≈ 89 işlem günü; rolling(125) NaN veriyordu. 1y ≈ 250 işlem günü.
+            period="1y",
+            timeout=YF_TIMEOUT_SECONDS,
             interval="1d",
             progress=False,
             auto_adjust=True,
@@ -536,12 +629,12 @@ def _compute_stock_fng() -> dict:
         }
     except Exception:
         return {
-            "STOCK_FNG_NUM": 0,
+            "STOCK_FNG_NUM": None,
             "STOCK_FNG": PLACEHOLDER,
             "STOCK_FNG_LABEL": PLACEHOLDER,
-            "STOCK_FNG_VIX": 0,
-            "STOCK_FNG_MOM": 0,
-            "STOCK_FNG_BRD": 0,
+            "STOCK_FNG_VIX": None,
+            "STOCK_FNG_MOM": None,
+            "STOCK_FNG_BRD": None,
             "STOCK_FNG_SOURCE": "error",
         }
 
@@ -817,7 +910,7 @@ def _load_yfinance_etfs(target: dict, recorder: HealthRecorder):
             try:
                 target.update(future.result())
                 successes += 1
-            except YFINANCE_EXCEPTIONS as exc:
+            except Exception as exc:  # noqa: BLE001 — Faz 3: YFRateLimitError dahil her sembol hatası FAIL
                 failures.append(f"{sym}: {exc}")
                 _set_defaults(
                     target,
@@ -857,6 +950,8 @@ def _load_yfinance_change_group(
                     raise ValueError(f"{candidate} history is empty")
 
                 closes = history["Close"].dropna()
+                # O-18: aynı tarihli tekrar bar değişimi bozar; her gün için son değer tutulur.
+                closes = closes[~closes.index.duplicated(keep="last")].sort_index()
                 if len(closes.index) < 2:
                     raise ValueError(f"{candidate} close history has fewer than 2 valid points")
 
@@ -865,24 +960,19 @@ def _load_yfinance_change_group(
                 if not math.isfinite(curr) or not math.isfinite(prev) or prev == 0:
                     raise ValueError(f"{candidate} close history has invalid values")
 
-                # Vadeli işlemler için rollover günü fiyat farkını önle:
-                # intraday open→close değişimini kullan
-                if candidate in _FUTURES_INTRADAY_CHANGE:
-                    intraday_chg = _fetch_futures_daily_change(candidate)
-                    pct = intraday_chg if intraday_chg is not None else (curr - prev) / prev * 100
-                else:
-                    pct = (curr - prev) / prev * 100
+                # O-17: birincil (TradingView) ile aynı tanım — kapanıştan kapanışa günlük değişim.
+                pct = (curr - prev) / prev * 100
 
                 return {
                     key: value_template.format(value=curr),
                     f"{key}_C": f"{pct:.2f}%",
                 }
-            except YFINANCE_EXCEPTIONS as exc:
+            except Exception as exc:  # noqa: BLE001 — Faz 3: YFRateLimitError dahil her sembol hatası FAIL
                 errors.append(f"{candidate}: {exc}")
         raise ValueError("; ".join(errors) or f"{key} history is invalid")
 
     successes = 0
-    with ThreadPoolExecutor(max_workers=min(6, len(symbols))) as executor:
+    with ThreadPoolExecutor(max_workers=max(1, min(10, len(symbols)))) as executor:
         future_map = {
             executor.submit(lambda key=key, sym=sym: fetch_symbol(key, sym)): key for key, sym in symbols.items()
         }
@@ -891,7 +981,7 @@ def _load_yfinance_change_group(
             try:
                 target.update(future.result())
                 successes += 1
-            except YFINANCE_EXCEPTIONS as exc:
+            except Exception as exc:  # noqa: BLE001 — Faz 3: YFRateLimitError dahil her sembol hatası FAIL
                 failures.append(f"{key}: {exc}")
                 _set_defaults(
                     target,
@@ -952,7 +1042,7 @@ def fetch_live_usdt_d():
         tradingview_response = safe_fetch_text(
             "TradingView USDT.D",
             "https://r.jina.ai/http://www.tradingview.com/symbols/USDT.D/?exchange=CRYPTOCAP",
-            timeout=20,
+            timeout=JINA_TIMEOUT_SECONDS,
             headers=HEADERS,
             accept=TEXT_ACCEPT,
         )
@@ -987,7 +1077,7 @@ def fetch_live_usdt_d():
     coingecko_response = None
     try:
         coingecko_response = safe_fetch_json(
-            "CoinGecko Global",
+            "CoinGecko Global (usdt)",
             "https://api.coingecko.com/api/v3/global",
             timeout=6,
             headers=HEADERS,
@@ -997,13 +1087,13 @@ def fetch_live_usdt_d():
             "USDT_D": f"%{payload['market_cap_percentage']['usdt']:.2f}",
             "USDT_D_SOURCE": "CoinGecko",
         }
-        health.success("CoinGecko Global", coingecko_response.latency_ms)
+        health.success("CoinGecko Global (usdt)", coingecko_response.latency_ms)
     except FetchError as exc:
-        _record_fetch_error(health, "CoinGecko Global", exc)
+        _record_fetch_error(health, "CoinGecko Global (usdt)", exc)
     except DATA_PARSE_EXCEPTIONS as exc:
         _record_parse_error(
             health,
-            "CoinGecko Global",
+            "CoinGecko Global (usdt)",
             exc,
             latency_ms=coingecko_response.latency_ms if coingecko_response else None,
         )
@@ -1058,7 +1148,7 @@ def fetch_live_usdt_d():
     return result
 
 
-@_cache_data_headless_safe(ttl=FAST_TTL)
+@_cache_data_headless_safe(ttl=MARKET_TTL)  # Faz 7 (O-23): 30 → 300 sn
 def fetch_live_market_cap_segments():
     health = HealthRecorder()
     # Market cap sembolleri (parse_tradingview_market_cap kullanır)
@@ -1104,7 +1194,9 @@ def fetch_live_market_cap_segments():
             executor.submit(
                 lambda key=key, url=url: (
                     key,
-                    safe_fetch_text("TradingView Market Cap", url, timeout=20, headers=HEADERS, accept=TEXT_ACCEPT),
+                    safe_fetch_text(
+                        "TradingView Market Cap", url, timeout=JINA_TIMEOUT_SECONDS, headers=HEADERS, accept=TEXT_ACCEPT
+                    ),
                 )
             ): (key, ftype)
             for key, (_, ftype, url) in all_fetches.items()
@@ -1205,7 +1297,7 @@ def fetch_live_market_cap_segments():
         coingecko_results = _run_parallel_tasks(
             {
                 "global": lambda: safe_fetch_json(
-                    "CoinGecko Global",
+                    "CoinGecko Global (mcap)",
                     "https://api.coingecko.com/api/v3/global",
                     timeout=6,
                     headers=HEADERS,
@@ -1227,9 +1319,13 @@ def fetch_live_market_cap_segments():
             raise top10_response
         global_data = global_response.payload["data"]
         total_cap_num = float(global_data["total_market_cap"]["usd"])
-        btc_d = float(global_data["market_cap_percentage"].get("btc", 0))
-        eth_d = float(global_data["market_cap_percentage"].get("eth", 0))
-        top10_sum = sum((item.get("market_cap") or 0) for item in top10_response.payload)
+        # Faz 3: eksik yüzde/değer 0 sayılmaz (TOTAL2 = TOTAL gibi sahte sonuç üretir); ValueError → FAIL.
+        btc_d = float(global_data["market_cap_percentage"]["btc"])
+        eth_d = float(global_data["market_cap_percentage"]["eth"])
+        top10_caps = [item.get("market_cap") for item in top10_response.payload]
+        if len(top10_caps) < 10 or any(cap is None for cap in top10_caps):
+            raise ValueError("CoinGecko Top10 market_cap eksik")
+        top10_sum = sum(float(cap) for cap in top10_caps)
         total2_num = total_cap_num * (1 - btc_d / 100)
         total3_num = total_cap_num * (1 - (btc_d + eth_d) / 100)
         others_num = max(total_cap_num - top10_sum, 0)
@@ -1252,577 +1348,63 @@ def fetch_live_market_cap_segments():
             "ETH_DOM_TV": f"%{eth_d:.2f}",
             "DOM_SOURCE": "CoinGecko",
         }
-        health.success("CoinGecko Global", global_response.latency_ms)
+        health.success("CoinGecko Global (mcap)", global_response.latency_ms)
         health.success("CoinGecko Top10", top10_response.latency_ms)
     except FetchError as exc:
         _record_fetch_error(health, exc.source, exc)
     except DATA_PARSE_EXCEPTIONS as exc:
-        latency = (
-            top10_response.latency_ms if top10_response else global_response.latency_ms if global_response else None
-        )
+        latency = getattr(top10_response, "latency_ms", None) or getattr(global_response, "latency_ms", None)
+        # Yedek yolun tamamı başarısız: iki ad da FAIL (biri başarılı görünüp yolu "YEDEK" saydırmasın).
+        _record_parse_error(health, "CoinGecko Global (mcap)", exc, latency_ms=latency)
         _record_parse_error(health, "CoinGecko Top10", exc, latency_ms=latency)
 
     result["_health"] = health.export()
     return result
 
 
-@_cache_data_headless_safe(ttl=180)
-def _legacy_veri_motoru(fred_api_key=""):
-    data = {}
-    health = HealthRecorder()
-
-    btc_response = None
-    try:
-        btc_response = safe_fetch_json(
-            "Coinpaprika BTC",
-            "https://api.coinpaprika.com/v1/tickers/btc-bitcoin",
-            timeout=8,
-            headers=HEADERS,
-        )
-        usd_quote = btc_response.payload["quotes"]["USD"]
-        data["BTC_P"] = f"${usd_quote['price']:,.0f}"
-        data["BTC_C"] = f"{usd_quote['percent_change_24h']:.2f}%"
-        data["BTC_7D"] = f"{usd_quote['percent_change_7d']:.2f}%"
-        data["Vol_24h"] = f"${usd_quote['volume_24h']:,.0f}"
-        data["BTC_MCap"] = f"${usd_quote['market_cap']/1e9:.0f}B"
-        health.success("Coinpaprika BTC", btc_response.latency_ms)
-    except FetchError as exc:
-        _record_fetch_error(health, "Coinpaprika BTC", exc)
-        _set_defaults(
-            data,
-            {
-                "BTC_P": PLACEHOLDER,
-                "BTC_C": PLACEHOLDER,
-                "BTC_7D": PLACEHOLDER,
-                "Vol_24h": PLACEHOLDER,
-                "BTC_MCap": PLACEHOLDER,
-            },
-        )
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health, "Coinpaprika BTC", exc, latency_ms=btc_response.latency_ms if btc_response else None
-        )
-        _set_defaults(
-            data,
-            {
-                "BTC_P": PLACEHOLDER,
-                "BTC_C": PLACEHOLDER,
-                "BTC_7D": PLACEHOLDER,
-                "Vol_24h": PLACEHOLDER,
-                "BTC_MCap": PLACEHOLDER,
-            },
-        )
-
-    alt_ids = {
-        "ETH": "eth-ethereum",
-        "SOL": "sol-solana",
-        "BNB": "bnb-binance-coin",
-        "XRP": "xrp-xrp",
-        "ADA": "ada-cardano",
-        "AVAX": "avax-avalanche",
-        "DOT": "dot-polkadot",
-        "LINK": "link-chainlink",
-    }
-    alt_started_at = time.perf_counter()
-    alt_successes = 0
-    alt_failures = []
-    for sym, cid in alt_ids.items():
-        try:
-            response = safe_fetch_json(
-                "Coinpaprika Altcoins",
-                f"https://api.coinpaprika.com/v1/tickers/{cid}",
-                timeout=6,
-                headers=HEADERS,
-            )
-            usd_quote = response.payload["quotes"]["USD"]
-            data[f"{sym}_P"] = f"${usd_quote['price']:,.2f}"
-            data[f"{sym}_C"] = f"{usd_quote['percent_change_24h']:.2f}%"
-            data[f"{sym}_7D"] = f"{usd_quote['percent_change_7d']:.2f}%"
-            alt_successes += 1
-        except FetchError as exc:
-            alt_failures.append(f"{sym}: {exc}")
-            _set_defaults(
-                data,
-                {
-                    f"{sym}_P": PLACEHOLDER,
-                    f"{sym}_C": PLACEHOLDER,
-                    f"{sym}_7D": PLACEHOLDER,
-                },
-            )
-        except DATA_PARSE_EXCEPTIONS as exc:
-            alt_failures.append(f"{sym}: {_error_message('Parse error', exc)}")
-            _set_defaults(
-                data,
-                {
-                    f"{sym}_P": PLACEHOLDER,
-                    f"{sym}_C": PLACEHOLDER,
-                    f"{sym}_7D": PLACEHOLDER,
-                },
-            )
-
-    alt_latency = _latency_ms(alt_started_at)
-    if alt_successes:
-        health.success("Coinpaprika Altcoins", alt_latency)
-    else:
-        health.failure("Coinpaprika Altcoins", "; ".join(alt_failures) or "No altcoin data", alt_latency)
-
-    global_response = None
-    try:
-        global_response = safe_fetch_json(
-            "Coinpaprika Global",
-            "https://api.coinpaprika.com/v1/global",
-            timeout=6,
-            headers=HEADERS,
-        )
-        payload = global_response.payload
-        data["Total_MCap_Num"] = payload["market_cap_usd"]
-        data["Dom"] = f"%{payload['bitcoin_dominance_percentage']:.2f}"
-        data["Total_MCap"] = f"${payload['market_cap_usd']/1e12:.2f}T"
-        data["Total_Vol"] = f"${payload['volume_24h_usd']/1e9:.1f}B"
-        health.success("Coinpaprika Global", global_response.latency_ms)
-    except FetchError as exc:
-        _record_fetch_error(health, "Coinpaprika Global", exc)
-        _set_defaults(
-            data,
-            {
-                "Dom": PLACEHOLDER,
-                "Total_MCap": PLACEHOLDER,
-                "Total_Vol": PLACEHOLDER,
-                "Total_MCap_Num": None,
-            },
-        )
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health, "Coinpaprika Global", exc, latency_ms=global_response.latency_ms if global_response else None
-        )
-        _set_defaults(
-            data,
-            {
-                "Dom": PLACEHOLDER,
-                "Total_MCap": PLACEHOLDER,
-                "Total_Vol": PLACEHOLDER,
-                "Total_MCap_Num": None,
-            },
-        )
-
-    eth_dom_response = None
-    try:
-        eth_dom_response = safe_fetch_json(
-            "Coinpaprika ETH Dominance",
-            "https://api.coinpaprika.com/v1/tickers/eth-ethereum",
-            timeout=5,
-            headers=HEADERS,
-        )
-        dom_val = float(data["Dom"].replace("%", "")) if data.get("Dom") != PLACEHOLDER else 0
-        total_mc = (
-            float(data["Total_MCap_Num"])
-            if data.get("Total_MCap_Num")
-            else (
-                float(data["BTC_MCap"].replace("$", "").replace("B", "")) * 1e9 / (dom_val / 100)
-                if dom_val > 0 and data.get("BTC_MCap") != PLACEHOLDER
-                else 0
-            )
-        )
-        if total_mc > 0:
-            eth_market_cap = float(eth_dom_response.payload["quotes"]["USD"]["market_cap"])
-            data["ETH_Dom"] = f"%{eth_market_cap/total_mc*100:.2f}"
-        else:
-            data["ETH_Dom"] = PLACEHOLDER
-        health.success("Coinpaprika ETH Dominance", eth_dom_response.latency_ms)
-    except FetchError as exc:
-        _record_fetch_error(health, "Coinpaprika ETH Dominance", exc)
-        data["ETH_Dom"] = PLACEHOLDER
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health,
-            "Coinpaprika ETH Dominance",
-            exc,
-            latency_ms=eth_dom_response.latency_ms if eth_dom_response else None,
-        )
-        data["ETH_Dom"] = PLACEHOLDER
-
-    _load_yfinance_etfs(data, health)
-
+def _load_farside_flows(data: dict, health: HealthRecorder) -> None:
+    """Farside ETF akışı: 4 URL paralel ve kısa timeout ile; ilk başarılı kaynak (listedeki sırayla) seçilir."""
     for symbol in ETF_FLOW_COLUMNS:
         data[f"ETF_FLOW_{symbol}"] = PLACEHOLDER
     data["ETF_FLOW_DATE"] = PLACEHOLDER
     data["ETF_FLOW_SOURCE"] = PLACEHOLDER
 
-    flow_failures = []
-    for flow_url, flow_accept in FARSIDE_FLOW_SOURCES:
-        try:
-            response = safe_fetch_text(
-                "Farside ETF Flow", flow_url, timeout=20, headers=FARSIDE_HEADERS, accept=flow_accept
-            )
-            latest_row = parse_latest_etf_flow_row(response.payload)
-            if not latest_row:
-                raise ValueError("No populated ETF flow row found")
-
-            data["ETF_FLOW_DATE"] = latest_row[0]
-            for symbol, raw_value in zip(ETF_FLOW_COLUMNS, latest_row[1]):
-                data[f"ETF_FLOW_{symbol}"] = format_flow_millions(raw_value)
-            data["ETF_FLOW_SOURCE"] = "Farside"
-            health.success("Farside ETF Flow", response.latency_ms, stale_after_seconds=43200)
-            break
-        except FetchError as exc:
-            flow_failures.append(f"{flow_url}: {exc}")
-        except (TypeError, ValueError) as exc:
-            flow_failures.append(_error_message(f"{flow_url}: Parse error", exc))
-    else:
-        health.failure(
-            "Farside ETF Flow",
-            "; ".join(flow_failures) or "ETF flow source unavailable",
-            stale_after_seconds=43200,
+    def _fetch(url: str, accept: str):
+        response = safe_fetch_text(
+            "Farside ETF Flow", url, timeout=FARSIDE_TIMEOUT_SECONDS, headers=FARSIDE_HEADERS, accept=accept
         )
+        latest_row = parse_latest_etf_flow_row(response.payload)
+        if not latest_row:
+            raise ValueError("No populated ETF flow row found")
+        return response, latest_row
 
-    # ── Endeksler: TradingView önce, yfinance fallback ───────────────────────
-    _load_tv_group(
-        data,
-        health,
-        "TradingView Indices",
-        ["SP500", "NASDAQ", "DAX", "NIKKEI", "HSI", "SHCOMP", "BIST100"],
-        value_template="{value:,.2f}",
+    results = _run_parallel_tasks(
+        {
+            str(index): (lambda url=url, accept=accept: _fetch(url, accept))
+            for index, (url, accept) in enumerate(FARSIDE_FLOW_SOURCES)
+        },
+        max_workers=len(FARSIDE_FLOW_SOURCES),
     )
-    # TW'den gelmeyen / eksik kalan semboller için yfinance fallback
-    _tv_missing_indices = {
-        k: v
-        for k, v in {
-            "SP500": "^GSPC",
-            "NASDAQ": "^IXIC",
-            "DOW": "^DJI",
-            "DAX": "^GDAXI",
-            "FTSE": "^FTSE",
-            "NIKKEI": "^N225",
-            "HSI": "^HSI",
-            "SHCOMP": ("000001.SS", "^SSEC"),
-            "BIST100": "XU100.IS",
-            "VIX": "^VIX",
-        }.items()
-        if data.get(k, PLACEHOLDER) == PLACEHOLDER
-    }
-    if _tv_missing_indices:
-        _load_yfinance_change_group(
-            data,
-            health,
-            "yFinance Indices (fallback)",
-            _tv_missing_indices,
-            period="10d",
-            value_template="{value:,.2f}",
-        )
-
-    # ── Emtia: TradingView önce, yfinance fallback ───────────────────────────
-    _load_tv_group(
-        data,
-        health,
-        "TradingView Commodities",
-        ["OIL", "GOLD", "SILVER", "NATGAS", "COPPER"],
-        value_template="${value:,.2f}",
-    )
-    _tv_missing_comm = {
-        k: v
-        for k, v in {
-            "GOLD": "GC=F",
-            "SILVER": "SI=F",
-            "OIL": "CL=F",
-            "NATGAS": "NG=F",
-            "COPPER": "HG=F",
-            "WHEAT": "ZW=F",
-        }.items()
-        if data.get(k, PLACEHOLDER) == PLACEHOLDER
-    }
-    if _tv_missing_comm:
-        _load_yfinance_change_group(
-            data,
-            health,
-            "yFinance Commodities (fallback)",
-            _tv_missing_comm,
-            period="5d",
-            value_template="${value:,.2f}",
-        )
-
-    # ── FX & Faiz: TradingView önce, yfinance fallback ──────────────────────
-    _load_tv_group(
-        data,
-        health,
-        "TradingView FX",
-        ["DXY", "EURUSD", "GBPUSD", "USDJPY", "USDTRY", "USDCHF", "AUDUSD", "US10Y"],
-        value_template="{value:.4f}",
-    )
-    _tv_missing_fx = {
-        k: v
-        for k, v in {
-            "DXY": "DX-Y.NYB",
-            "EURUSD": "EURUSD=X",
-            "GBPUSD": "GBPUSD=X",
-            "USDJPY": "JPY=X",
-            "USDTRY": "TRY=X",
-            "USDCHF": "CHF=X",
-            "AUDUSD": "AUDUSD=X",
-            "US10Y": "^TNX",
-        }.items()
-        if data.get(k, PLACEHOLDER) == PLACEHOLDER
-    }
-    if _tv_missing_fx:
-        _load_yfinance_change_group(
-            data,
-            health,
-            "yFinance FX (fallback)",
-            _tv_missing_fx,
-            period="5d",
-            value_template="{value:.4f}",
-        )
-
-    correlation_payload = None
-    correlation_latency = None
-    try:
-        correlation_payload, correlation_latency = _download_with_latency(["BTC-USD", "^GSPC", "GC=F"], period="30d")
-        closes = correlation_payload["Close"]
-        if closes.empty:
-            raise ValueError("correlation series is empty")
-        # SA-38: Seviye korelasyonu sahte (spurious) sonuç verir; ortak işlem günlerinde log-getiri korelasyonu.
-        common = closes.dropna().astype(float)
-        gross = common / common.shift(1)
-        log_returns = np.log(gross.where(gross > 0)).dropna()
-        if len(log_returns) < 10:
-            raise ValueError("not enough overlapping return observations for correlation")
-        correlation_matrix = log_returns.corr()
-        data["Corr_SP500"] = round(correlation_matrix.loc["BTC-USD", "^GSPC"], 2)
-        data["Corr_Gold"] = round(correlation_matrix.loc["BTC-USD", "GC=F"], 2)
-        health.success("yFinance Correlation", correlation_latency)
-    except YFINANCE_EXCEPTIONS as exc:
-        health.failure("yFinance Correlation", str(exc), correlation_latency)
-        data["Corr_SP500"] = PLACEHOLDER
-        data["Corr_Gold"] = PLACEHOLDER
-
-    _load_orderbook_source(
-        data,
-        health,
-        source="Kraken Order Book",
-        prefix="",
-        url="https://api.kraken.com/0/public/Depth?pair=XBTUSD&count=500",
-        bid_getter=lambda payload: payload["result"][list(payload["result"].keys())[0]]["bids"],
-        ask_getter=lambda payload: payload["result"][list(payload["result"].keys())[0]]["asks"],
-    )
-    _load_orderbook_source(
-        data,
-        health,
-        source="OKX Order Book",
-        prefix="OKX",
-        url="https://www.okx.com/api/v5/market/books?instId=BTC-USDT&sz=400",
-        bid_getter=lambda payload: payload["data"][0]["bids"],
-        ask_getter=lambda payload: payload["data"][0]["asks"],
-    )
-    _load_orderbook_source(
-        data,
-        health,
-        source="KuCoin Order Book",
-        prefix="KUCOIN",
-        url="https://api.kucoin.com/api/v1/market/orderbook/level2_100?symbol=BTC-USDT",
-        bid_getter=lambda payload: payload["data"]["bids"],
-        ask_getter=lambda payload: payload["data"]["asks"],
-    )
-    _load_orderbook_source(
-        data,
-        health,
-        source="Gate.io Order Book",
-        prefix="GATE",
-        url="https://api.gateio.ws/api/v4/spot/order_book?currency_pair=BTC_USDT&limit=200&with_id=true",
-        bid_getter=lambda payload: payload["bids"],
-        ask_getter=lambda payload: payload["asks"],
-    )
-    _load_orderbook_source(
-        data,
-        health,
-        source="Coinbase Order Book",
-        prefix="COINBASE",
-        url="https://api.exchange.coinbase.com/products/BTC-USD/book?level=2",
-        bid_getter=lambda payload: payload["bids"],
-        ask_getter=lambda payload: payload["asks"],
-    )
-
-    orderbook_signal = build_orderbook_signal(data)
-    data["ORDERBOOK_SIGNAL"] = orderbook_signal["title"]
-    data["ORDERBOOK_SIGNAL_DETAIL"] = orderbook_signal["detail"]
-    data["ORDERBOOK_SIGNAL_BADGE"] = orderbook_signal["badge"]
-    data["ORDERBOOK_SIGNAL_CLASS"] = orderbook_signal["class"]
-    data["ORDERBOOK_SOURCES"] = "Kraken · OKX · KuCoin · Gate.io · Coinbase"
-
-    stablecoin_response = None
-    try:
-        stablecoin_response = safe_fetch_json(
-            "DeFiLlama Stablecoins",
-            "https://stablecoins.llama.fi/stablecoins?includePrices=true",
-            timeout=8,
-            headers=HEADERS,
-        )
-        pegged_assets = stablecoin_response.payload["peggedAssets"]
-        total = sum(item.get("circulating", {}).get("peggedUSD", 0) for item in pegged_assets)
-
-        def stablecoin_cap(symbol):
-            coin = next((item for item in pegged_assets if item["symbol"].upper() == symbol), None)
-            return coin["circulating"]["peggedUSD"] if coin else 0
-
-        usdt_cap = stablecoin_cap("USDT")
-        usdc_cap = stablecoin_cap("USDC")
-        dai_cap = stablecoin_cap("DAI")
-        data["Total_Stable_Num"] = total
-        data["Total_Stable"] = f"${total/1e9:.1f}B"
-        data["USDT_MCap"] = f"${usdt_cap/1e9:.1f}B"
-        data["USDC_MCap"] = f"${usdc_cap/1e9:.1f}B"
-        data["DAI_MCap"] = f"${dai_cap/1e9:.1f}B"
-        data["USDT_Dom_Stable"] = f"%{usdt_cap/total*100:.1f}" if total > 0 else PLACEHOLDER
-        data["STABLE_C_D"] = f"%{total/data['Total_MCap_Num']*100:.2f}" if data.get("Total_MCap_Num") else PLACEHOLDER
-        health.success("DeFiLlama Stablecoins", stablecoin_response.latency_ms, stale_after_seconds=21600)
-    except FetchError as exc:
-        _record_fetch_error(health, "DeFiLlama Stablecoins", exc, stale_after_seconds=21600)
-        _set_defaults(
-            data,
-            {
-                "Total_Stable": PLACEHOLDER,
-                "USDT_MCap": PLACEHOLDER,
-                "USDC_MCap": PLACEHOLDER,
-                "DAI_MCap": PLACEHOLDER,
-                "USDT_Dom_Stable": PLACEHOLDER,
-                "Total_Stable_Num": None,
-                "STABLE_C_D": PLACEHOLDER,
-            },
-        )
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health,
-            "DeFiLlama Stablecoins",
-            exc,
-            latency_ms=stablecoin_response.latency_ms if stablecoin_response else None,
-            stale_after_seconds=21600,
-        )
-        _set_defaults(
-            data,
-            {
-                "Total_Stable": PLACEHOLDER,
-                "USDT_MCap": PLACEHOLDER,
-                "USDC_MCap": PLACEHOLDER,
-                "DAI_MCap": PLACEHOLDER,
-                "USDT_Dom_Stable": PLACEHOLDER,
-                "Total_Stable_Num": None,
-                "STABLE_C_D": PLACEHOLDER,
-            },
-        )
-
-    usdt_data = fetch_live_usdt_d()
-    usdt_health = usdt_data.pop("_health", {})
-    data.update(usdt_data)
-
-    data["OI"] = PLACEHOLDER
-    data["FR"] = PLACEHOLDER
-    data["Taker"] = PLACEHOLDER
-    data["LS_Ratio"] = PLACEHOLDER
-    data["Long_Pct"] = PLACEHOLDER
-    data["Short_Pct"] = PLACEHOLDER
-    data["LS_Signal"] = PLACEHOLDER
-
-    if fred_api_key:
-        m2_response = None
-        try:
-            m2_response = _load_fred_series(
-                series_id="M2SL",
-                api_key=fred_api_key,
-                limit=13,
-                source="FRED M2",
-            )
-            observations = m2_response.payload["observations"]
-            latest = float(observations[0]["value"])
-            baseline = float(observations[12]["value"])
-            data["M2"] = f"%{(latest - baseline) / baseline * 100:.2f}"
-            health.success("FRED M2", m2_response.latency_ms, stale_after_seconds=21600)
-        except FetchError as exc:
-            _record_fetch_error(health, "FRED M2", exc, stale_after_seconds=21600)
-            data["M2"] = PLACEHOLDER
-        except DATA_PARSE_EXCEPTIONS as exc:
-            _record_parse_error(
-                health,
-                "FRED M2",
-                exc,
-                latency_ms=m2_response.latency_ms if m2_response else None,
-                stale_after_seconds=21600,
-            )
-            data["M2"] = PLACEHOLDER
-
-        fed_response = None
-        try:
-            fed_response = _load_fred_series(
-                series_id="FEDFUNDS",
-                api_key=fred_api_key,
-                limit=1,
-                source="FRED FEDFUNDS",
-            )
-            observations = fed_response.payload["observations"]
-            data["FED"] = f"%{observations[0]['value']}"
-            health.success("FRED FEDFUNDS", fed_response.latency_ms, stale_after_seconds=21600)
-        except FetchError as exc:
-            _record_fetch_error(health, "FRED FEDFUNDS", exc, stale_after_seconds=21600)
-            data["FED"] = PLACEHOLDER
-        except DATA_PARSE_EXCEPTIONS as exc:
-            _record_parse_error(
-                health,
-                "FRED FEDFUNDS",
-                exc,
-                latency_ms=fed_response.latency_ms if fed_response else None,
-                stale_after_seconds=21600,
-            )
-            data["FED"] = PLACEHOLDER
-    else:
-        data["M2"] = PLACEHOLDER
-        data["FED"] = PLACEHOLDER
-        health.failure("FRED M2", "FRED_API_KEY missing", stale_after_seconds=21600)
-        health.failure("FRED FEDFUNDS", "FRED_API_KEY missing", stale_after_seconds=21600)
-
-    fng_response = None
-    try:
-        fng_response = safe_fetch_json(
-            "Alternative.me FNG",
-            "https://api.alternative.me/fng/?limit=2",
-            timeout=5,
-            headers=HEADERS,
-        )
-        fng = fng_response.payload["data"]
-        data["FNG"] = f"{fng[0]['value']} ({fng[0]['value_classification']})"
-        data["FNG_PREV"] = f"{fng[1]['value']} ({fng[1]['value_classification']})"
-        data["FNG_NUM"] = int(fng[0]["value"])
-        health.success("Alternative.me FNG", fng_response.latency_ms, stale_after_seconds=1800)
-    except FetchError as exc:
-        _record_fetch_error(health, "Alternative.me FNG", exc, stale_after_seconds=1800)
-        _set_defaults(data, {"FNG": PLACEHOLDER, "FNG_PREV": PLACEHOLDER, "FNG_NUM": 0})
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health,
-            "Alternative.me FNG",
-            exc,
-            latency_ms=fng_response.latency_ms if fng_response else None,
-            stale_after_seconds=1800,
-        )
-        _set_defaults(data, {"FNG": PLACEHOLDER, "FNG_PREV": PLACEHOLDER, "FNG_NUM": 0})
-
-    # Stock Market Fear & Greed (yfinance bazlı composite)
-    try:
-        stock_fng = _compute_stock_fng()
-        data.update(stock_fng)
-    except Exception:
-        _set_defaults(
-            data,
-            {
-                "STOCK_FNG_NUM": 0,
-                "STOCK_FNG": PLACEHOLDER,
-                "STOCK_FNG_LABEL": PLACEHOLDER,
-                "STOCK_FNG_VIX": 0,
-                "STOCK_FNG_MOM": 0,
-                "STOCK_FNG_BRD": 0,
-            },
-        )
-
-    data["NEWS"] = _fetch_news(health)
-
-    data["_health"] = _merge_health_maps(health.export(), usdt_health)
-    return data
+    failures = []
+    for index, (url, _) in enumerate(FARSIDE_FLOW_SOURCES):
+        result = results.get(str(index))
+        if isinstance(result, FetchError):
+            failures.append(f"{url}: {result}")
+            continue
+        if isinstance(result, (TypeError, ValueError)):
+            failures.append(_error_message(f"{url}: Parse error", result))
+            continue
+        if isinstance(result, Exception) or result is None:
+            failures.append(f"{url}: {type(result).__name__}: {result}")
+            continue
+        response, latest_row = result
+        data["ETF_FLOW_DATE"] = latest_row[0]
+        for symbol, raw_value in zip(ETF_FLOW_COLUMNS, latest_row[1]):
+            data[f"ETF_FLOW_{symbol}"] = format_flow_millions(raw_value)
+        data["ETF_FLOW_SOURCE"] = "Farside"
+        health.success("Farside ETF Flow", response.latency_ms, stale_after_seconds=43200)
+        return
+    health.failure("Farside ETF Flow", "; ".join(failures) or "ETF flow source unavailable", stale_after_seconds=43200)
 
 
 @_cache_data_headless_safe(ttl=MARKET_TTL)
@@ -1830,153 +1412,155 @@ def _fetch_market_snapshot():
     data = {}
     health = HealthRecorder()
 
-    btc_response = None
-    try:
-        btc_response = safe_fetch_json(
-            "Coinpaprika BTC", "https://api.coinpaprika.com/v1/tickers/btc-bitcoin", timeout=8, headers=HEADERS
-        )
-        usd_quote = btc_response.payload["quotes"]["USD"]
-        data["BTC_P"] = f"${usd_quote['price']:,.0f}"
-        data["BTC_C"] = f"{usd_quote['percent_change_24h']:.2f}%"
-        data["BTC_7D"] = f"{usd_quote['percent_change_7d']:.2f}%"
-        data["Vol_24h"] = f"${usd_quote['volume_24h']:,.0f}"
-        data["BTC_MCap"] = f"${usd_quote['market_cap']/1e9:.0f}B"
-        health.success("Coinpaprika BTC", btc_response.latency_ms)
-    except FetchError as exc:
-        _record_fetch_error(health, "Coinpaprika BTC", exc)
-        _set_defaults(
-            data,
-            {
-                "BTC_P": PLACEHOLDER,
-                "BTC_C": PLACEHOLDER,
-                "BTC_7D": PLACEHOLDER,
-                "Vol_24h": PLACEHOLDER,
-                "BTC_MCap": PLACEHOLDER,
-            },
-        )
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health, "Coinpaprika BTC", exc, latency_ms=btc_response.latency_ms if btc_response else None
-        )
-        _set_defaults(
-            data,
-            {
-                "BTC_P": PLACEHOLDER,
-                "BTC_C": PLACEHOLDER,
-                "BTC_7D": PLACEHOLDER,
-                "Vol_24h": PLACEHOLDER,
-                "BTC_MCap": PLACEHOLDER,
-            },
-        )
+    # Faz 7 (O-22): bağımsız kaynak blokları paralel çalışır; en kötü süre en yavaş bloğun süresidir.
+    def _load_btc():
+        btc_response = None
+        try:
+            btc_response = safe_fetch_json(
+                "Coinpaprika BTC", "https://api.coinpaprika.com/v1/tickers/btc-bitcoin", timeout=8, headers=HEADERS
+            )
+            usd_quote = btc_response.payload["quotes"]["USD"]
+            data["BTC_P"] = f"${usd_quote['price']:,.0f}"
+            data["BTC_C"] = f"{usd_quote['percent_change_24h']:.2f}%"
+            data["BTC_7D"] = f"{usd_quote['percent_change_7d']:.2f}%"
+            data["Vol_24h"] = f"${usd_quote['volume_24h']:,.0f}"
+            data["BTC_MCap"] = f"${usd_quote['market_cap']/1e9:.0f}B"
+            health.success("Coinpaprika BTC", btc_response.latency_ms)
+        except FetchError as exc:
+            _record_fetch_error(health, "Coinpaprika BTC", exc)
+            _set_defaults(
+                data,
+                {
+                    "BTC_P": PLACEHOLDER,
+                    "BTC_C": PLACEHOLDER,
+                    "BTC_7D": PLACEHOLDER,
+                    "Vol_24h": PLACEHOLDER,
+                    "BTC_MCap": PLACEHOLDER,
+                },
+            )
+        except DATA_PARSE_EXCEPTIONS as exc:
+            _record_parse_error(
+                health, "Coinpaprika BTC", exc, latency_ms=btc_response.latency_ms if btc_response else None
+            )
+            _set_defaults(
+                data,
+                {
+                    "BTC_P": PLACEHOLDER,
+                    "BTC_C": PLACEHOLDER,
+                    "BTC_7D": PLACEHOLDER,
+                    "Vol_24h": PLACEHOLDER,
+                    "BTC_MCap": PLACEHOLDER,
+                },
+            )
 
-    alt_ids = {
-        "ETH": "eth-ethereum",
-        "SOL": "sol-solana",
-        "BNB": "bnb-binance-coin",
-        "XRP": "xrp-xrp",
-        "ADA": "ada-cardano",
-        "AVAX": "avax-avalanche",
-        "DOT": "dot-polkadot",
-        "LINK": "link-chainlink",
-    }
-    alt_started_at = time.perf_counter()
-    alt_successes = 0
-    alt_failures = []
-    with ThreadPoolExecutor(max_workers=min(6, len(alt_ids))) as executor:
-        future_map = {
-            executor.submit(
-                lambda sym=sym, cid=cid: (
-                    sym,
-                    safe_fetch_json(
-                        "Coinpaprika Altcoins",
-                        f"https://api.coinpaprika.com/v1/tickers/{cid}",
-                        timeout=6,
-                        headers=HEADERS,
-                    ),
-                )
-            ): sym
-            for sym, cid in alt_ids.items()
+    def _load_alts():
+        alt_ids = {
+            "ETH": "eth-ethereum",
+            "SOL": "sol-solana",
+            "BNB": "bnb-binance-coin",
+            "XRP": "xrp-xrp",
+            "ADA": "ada-cardano",
+            "AVAX": "avax-avalanche",
+            "DOT": "dot-polkadot",
+            "LINK": "link-chainlink",
         }
-        for future in as_completed(future_map):
-            sym = future_map[future]
-            try:
-                _, response = future.result()
-                usd_quote = response.payload["quotes"]["USD"]
-                data[f"{sym}_P"] = f"${usd_quote['price']:,.2f}"
-                data[f"{sym}_C"] = f"{usd_quote['percent_change_24h']:.2f}%"
-                data[f"{sym}_7D"] = f"{usd_quote['percent_change_7d']:.2f}%"
-                alt_successes += 1
-            except FetchError as exc:
-                alt_failures.append(f"{sym}: {exc}")
-                _set_defaults(data, {f"{sym}_P": PLACEHOLDER, f"{sym}_C": PLACEHOLDER, f"{sym}_7D": PLACEHOLDER})
-            except DATA_PARSE_EXCEPTIONS as exc:
-                alt_failures.append(f"{sym}: {_error_message('Parse error', exc)}")
-                _set_defaults(data, {f"{sym}_P": PLACEHOLDER, f"{sym}_C": PLACEHOLDER, f"{sym}_7D": PLACEHOLDER})
+        alt_started_at = time.perf_counter()
+        alt_successes = 0
+        alt_failures = []
+        with ThreadPoolExecutor(max_workers=min(6, len(alt_ids))) as executor:
+            future_map = {
+                executor.submit(
+                    lambda sym=sym, cid=cid: (
+                        sym,
+                        safe_fetch_json(
+                            "Coinpaprika Altcoins",
+                            f"https://api.coinpaprika.com/v1/tickers/{cid}",
+                            timeout=6,
+                            headers=HEADERS,
+                        ),
+                    )
+                ): sym
+                for sym, cid in alt_ids.items()
+            }
+            for future in as_completed(future_map):
+                sym = future_map[future]
+                try:
+                    _, response = future.result()
+                    usd_quote = response.payload["quotes"]["USD"]
+                    data[f"{sym}_P"] = f"${usd_quote['price']:,.2f}"
+                    data[f"{sym}_C"] = f"{usd_quote['percent_change_24h']:.2f}%"
+                    data[f"{sym}_7D"] = f"{usd_quote['percent_change_7d']:.2f}%"
+                    alt_successes += 1
+                except FetchError as exc:
+                    alt_failures.append(f"{sym}: {exc}")
+                    _set_defaults(data, {f"{sym}_P": PLACEHOLDER, f"{sym}_C": PLACEHOLDER, f"{sym}_7D": PLACEHOLDER})
+                except DATA_PARSE_EXCEPTIONS as exc:
+                    alt_failures.append(f"{sym}: {_error_message('Parse error', exc)}")
+                    _set_defaults(data, {f"{sym}_P": PLACEHOLDER, f"{sym}_C": PLACEHOLDER, f"{sym}_7D": PLACEHOLDER})
 
-    alt_latency = _latency_ms(alt_started_at)
-    if alt_successes:
-        health.success("Coinpaprika Altcoins", alt_latency)
-    else:
-        health.failure("Coinpaprika Altcoins", "; ".join(alt_failures) or "No altcoin data", alt_latency)
+        alt_latency = _latency_ms(alt_started_at)
+        if alt_successes:
+            health.success("Coinpaprika Altcoins", alt_latency)
+        else:
+            health.failure("Coinpaprika Altcoins", "; ".join(alt_failures) or "No altcoin data", alt_latency)
 
-    global_response = None
-    try:
-        global_response = safe_fetch_json(
-            "Coinpaprika Global", "https://api.coinpaprika.com/v1/global", timeout=6, headers=HEADERS
-        )
-        payload = global_response.payload
-        data["Total_MCap_Num"] = payload["market_cap_usd"]
-        data["Dom"] = f"%{payload['bitcoin_dominance_percentage']:.2f}"
-        data["Total_MCap"] = f"${payload['market_cap_usd']/1e12:.2f}T"
-        data["Total_Vol"] = f"${payload['volume_24h_usd']/1e9:.1f}B"
-        health.success("Coinpaprika Global", global_response.latency_ms)
-    except FetchError as exc:
-        _record_fetch_error(health, "Coinpaprika Global", exc)
-        _set_defaults(
-            data, {"Dom": PLACEHOLDER, "Total_MCap": PLACEHOLDER, "Total_Vol": PLACEHOLDER, "Total_MCap_Num": None}
-        )
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health, "Coinpaprika Global", exc, latency_ms=global_response.latency_ms if global_response else None
-        )
-        _set_defaults(
-            data, {"Dom": PLACEHOLDER, "Total_MCap": PLACEHOLDER, "Total_Vol": PLACEHOLDER, "Total_MCap_Num": None}
-        )
+    def _load_global():
+        global_response = None
+        try:
+            global_response = safe_fetch_json(
+                "Coinpaprika Global", "https://api.coinpaprika.com/v1/global", timeout=6, headers=HEADERS
+            )
+            payload = global_response.payload
+            data["Total_MCap_Num"] = payload["market_cap_usd"]
+            data["Dom"] = f"%{payload['bitcoin_dominance_percentage']:.2f}"
+            data["Total_MCap"] = f"${payload['market_cap_usd']/1e12:.2f}T"
+            data["Total_Vol"] = f"${payload['volume_24h_usd']/1e9:.1f}B"
+            health.success("Coinpaprika Global", global_response.latency_ms)
+        except FetchError as exc:
+            _record_fetch_error(health, "Coinpaprika Global", exc)
+            _set_defaults(
+                data, {"Dom": PLACEHOLDER, "Total_MCap": PLACEHOLDER, "Total_Vol": PLACEHOLDER, "Total_MCap_Num": None}
+            )
+        except DATA_PARSE_EXCEPTIONS as exc:
+            _record_parse_error(
+                health, "Coinpaprika Global", exc, latency_ms=global_response.latency_ms if global_response else None
+            )
+            _set_defaults(
+                data, {"Dom": PLACEHOLDER, "Total_MCap": PLACEHOLDER, "Total_Vol": PLACEHOLDER, "Total_MCap_Num": None}
+            )
 
-    eth_dom_response = None
-    try:
-        eth_dom_response = safe_fetch_json(
+    def _fetch_eth_dom():
+        return safe_fetch_json(
             "Coinpaprika ETH Dominance",
             "https://api.coinpaprika.com/v1/tickers/eth-ethereum",
             timeout=5,
             headers=HEADERS,
         )
-        dom_val = float(data["Dom"].replace("%", "")) if data.get("Dom") != PLACEHOLDER else 0
-        total_mc = (
-            float(data["Total_MCap_Num"])
-            if data.get("Total_MCap_Num")
-            else (
-                float(data["BTC_MCap"].replace("$", "").replace("B", "")) * 1e9 / (dom_val / 100)
-                if dom_val > 0 and data.get("BTC_MCap") != PLACEHOLDER
-                else 0
+
+    def _load_correlation():
+        correlation_payload = None
+        correlation_latency = None
+        try:
+            correlation_payload, correlation_latency = _download_with_latency(
+                ["BTC-USD", "^GSPC", "GC=F"], period="30d"
             )
-        )
-        if total_mc > 0:
-            data["ETH_Dom"] = f"%{float(eth_dom_response.payload['quotes']['USD']['market_cap'])/total_mc*100:.2f}"
-        else:
-            data["ETH_Dom"] = PLACEHOLDER
-        health.success("Coinpaprika ETH Dominance", eth_dom_response.latency_ms)
-    except FetchError as exc:
-        _record_fetch_error(health, "Coinpaprika ETH Dominance", exc)
-        data["ETH_Dom"] = PLACEHOLDER
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health,
-            "Coinpaprika ETH Dominance",
-            exc,
-            latency_ms=eth_dom_response.latency_ms if eth_dom_response else None,
-        )
-        data["ETH_Dom"] = PLACEHOLDER
+            closes = correlation_payload["Close"]
+            if closes.empty:
+                raise ValueError("correlation series is empty")
+            # SA-38: Seviye korelasyonu sahte (spurious) sonuç verir; ortak işlem günlerinde log-getiri korelasyonu.
+            common = closes.dropna().astype(float)
+            gross = common / common.shift(1)
+            log_returns = np.log(gross.where(gross > 0)).dropna()
+            if len(log_returns) < 10:
+                raise ValueError("not enough overlapping return observations for correlation")
+            correlation_matrix = log_returns.corr()
+            data["Corr_SP500"] = round(correlation_matrix.loc["BTC-USD", "^GSPC"], 2)
+            data["Corr_Gold"] = round(correlation_matrix.loc["BTC-USD", "GC=F"], 2)
+            health.success("yFinance Correlation", correlation_latency)
+        except Exception as exc:  # noqa: BLE001 — Faz 3
+            health.failure("yFinance Correlation", str(exc), correlation_latency)
+            data["Corr_SP500"] = PLACEHOLDER
+            data["Corr_Gold"] = PLACEHOLDER
 
     yfinance_tasks = {
         "etfs": lambda: _load_yfinance_etfs(data, health),
@@ -1992,22 +1576,7 @@ def _fetch_market_snapshot():
                 data,
                 health,
                 "yFinance Indices (fallback)",
-                {
-                    k: v
-                    for k, v in {
-                        "SP500": "^GSPC",
-                        "NASDAQ": "^IXIC",
-                        "DOW": "^DJI",
-                        "DAX": "^GDAXI",
-                        "FTSE": "^FTSE",
-                        "NIKKEI": "^N225",
-                        "HSI": "^HSI",
-                        "SHCOMP": ("000001.SS", "^SSEC"),
-                        "BIST100": "XU100.IS",
-                        "VIX": "^VIX",
-                    }.items()
-                    if data.get(k, PLACEHOLDER) == PLACEHOLDER
-                },
+                {k: v for k, v in YF_INDEX_FALLBACK.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER},
                 period="10d",
                 value_template="{value:,.2f}",
             )
@@ -2026,18 +1595,7 @@ def _fetch_market_snapshot():
                 data,
                 health,
                 "yFinance Commodities (fallback)",
-                {
-                    k: v
-                    for k, v in {
-                        "GOLD": "GC=F",
-                        "SILVER": "SI=F",
-                        "OIL": "CL=F",
-                        "NATGAS": "NG=F",
-                        "COPPER": "HG=F",
-                        "WHEAT": "ZW=F",
-                    }.items()
-                    if data.get(k, PLACEHOLDER) == PLACEHOLDER
-                },
+                {k: v for k, v in YF_COMMODITY_FALLBACK.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER},
                 period="5d",
                 value_template="${value:,.2f}",
             )
@@ -2056,20 +1614,7 @@ def _fetch_market_snapshot():
                 data,
                 health,
                 "yFinance FX (fallback)",
-                {
-                    k: v
-                    for k, v in {
-                        "DXY": "DX-Y.NYB",
-                        "EURUSD": "EURUSD=X",
-                        "GBPUSD": "GBPUSD=X",
-                        "USDJPY": "JPY=X",
-                        "USDTRY": "TRY=X",
-                        "USDCHF": "CHF=X",
-                        "AUDUSD": "AUDUSD=X",
-                        "US10Y": "^TNX",
-                    }.items()
-                    if data.get(k, PLACEHOLDER) == PLACEHOLDER
-                },
+                {k: v for k, v in YF_FX_FALLBACK.items() if data.get(k, PLACEHOLDER) == PLACEHOLDER},
                 period="5d",
                 value_template="{value:.4f}",
             )
@@ -2095,57 +1640,64 @@ def _fetch_market_snapshot():
             value_template="${value:,.2f}",
         ),
     }
-    _run_parallel_tasks(yfinance_tasks, max_workers=5)
+    task_results = _run_parallel_tasks(
+        {
+            "btc": _load_btc,
+            "alts": _load_alts,
+            "global": _load_global,
+            "eth_dom": _fetch_eth_dom,
+            **yfinance_tasks,
+            "correlation": _load_correlation,
+            "farside": lambda: _load_farside_flows(data, health),
+        },
+        max_workers=12,
+    )
+    eth_dom_result = task_results.pop("eth_dom")
+    # Faz 3 (Y-6): görev istisnası sessizce kaybolmaz; grubun sağlık kaydına FAIL olarak düşer.
+    _record_task_failures(
+        task_results,
+        health,
+        {
+            "btc": "Coinpaprika BTC",
+            "alts": "Coinpaprika Altcoins",
+            "global": "Coinpaprika Global",
+            "etfs": "yFinance ETFs",
+            "indices": "Indices Pipeline",
+            "commodities": "Commodities Pipeline",
+            "fx": "FX Pipeline",
+            "breadth": "yFinance Breadth Proxies",
+            "correlation": "yFinance Correlation",
+            "farside": "Farside ETF Flow",
+        },
+    )
 
-    correlation_payload = None
-    correlation_latency = None
-    try:
-        correlation_payload, correlation_latency = _download_with_latency(["BTC-USD", "^GSPC", "GC=F"], period="30d")
-        closes = correlation_payload["Close"]
-        if closes.empty:
-            raise ValueError("correlation series is empty")
-        # SA-38: Seviye korelasyonu sahte (spurious) sonuç verir; ortak işlem günlerinde log-getiri korelasyonu.
-        common = closes.dropna().astype(float)
-        gross = common / common.shift(1)
-        log_returns = np.log(gross.where(gross > 0)).dropna()
-        if len(log_returns) < 10:
-            raise ValueError("not enough overlapping return observations for correlation")
-        correlation_matrix = log_returns.corr()
-        data["Corr_SP500"] = round(correlation_matrix.loc["BTC-USD", "^GSPC"], 2)
-        data["Corr_Gold"] = round(correlation_matrix.loc["BTC-USD", "GC=F"], 2)
-        health.success("yFinance Correlation", correlation_latency)
-    except YFINANCE_EXCEPTIONS as exc:
-        health.failure("yFinance Correlation", str(exc), correlation_latency)
-        data["Corr_SP500"] = PLACEHOLDER
-        data["Corr_Gold"] = PLACEHOLDER
-
-    for symbol in ETF_FLOW_COLUMNS:
-        data[f"ETF_FLOW_{symbol}"] = PLACEHOLDER
-    data["ETF_FLOW_DATE"] = PLACEHOLDER
-    data["ETF_FLOW_SOURCE"] = PLACEHOLDER
-    flow_failures = []
-    for flow_url, flow_accept in FARSIDE_FLOW_SOURCES:
-        try:
-            response = safe_fetch_text(
-                "Farside ETF Flow", flow_url, timeout=20, headers=FARSIDE_HEADERS, accept=flow_accept
-            )
-            latest_row = parse_latest_etf_flow_row(response.payload)
-            if not latest_row:
-                raise ValueError("No populated ETF flow row found")
-            data["ETF_FLOW_DATE"] = latest_row[0]
-            for symbol, raw_value in zip(ETF_FLOW_COLUMNS, latest_row[1]):
-                data[f"ETF_FLOW_{symbol}"] = format_flow_millions(raw_value)
-            data["ETF_FLOW_SOURCE"] = "Farside"
-            health.success("Farside ETF Flow", response.latency_ms, stale_after_seconds=43200)
-            break
-        except FetchError as exc:
-            flow_failures.append(f"{flow_url}: {exc}")
-        except (TypeError, ValueError) as exc:
-            flow_failures.append(_error_message(f"{flow_url}: Parse error", exc))
-    else:
+    # ETH dominance BTC/global sonuçlarına bağlı olduğu için paralel çekim sonrası hesaplanır.
+    if isinstance(eth_dom_result, FetchError):
+        _record_fetch_error(health, "Coinpaprika ETH Dominance", eth_dom_result)
+        data["ETH_Dom"] = PLACEHOLDER
+    elif isinstance(eth_dom_result, Exception):
         health.failure(
-            "Farside ETF Flow", "; ".join(flow_failures) or "ETF flow source unavailable", stale_after_seconds=43200
+            "Coinpaprika ETH Dominance",
+            _error_message("Task error", f"{type(eth_dom_result).__name__}: {eth_dom_result}"),
         )
+        data["ETH_Dom"] = PLACEHOLDER
+    else:
+        try:
+            dom_val = parse_number(data.get("Dom"))
+            total_mc = None
+            if data.get("Total_MCap_Num"):
+                total_mc = float(data["Total_MCap_Num"])
+            elif dom_val and dom_val > 0 and parse_number(data.get("BTC_MCap")) is not None:
+                total_mc = parse_number(data["BTC_MCap"]) * 1e9 / (dom_val / 100)
+            if total_mc and total_mc > 0:
+                eth_mcap = float(eth_dom_result.payload["quotes"]["USD"]["market_cap"])
+                data["ETH_Dom"] = f"%{eth_mcap / total_mc * 100:.2f}"
+            else:
+                data["ETH_Dom"] = PLACEHOLDER
+            health.success("Coinpaprika ETH Dominance", eth_dom_result.latency_ms)
+        except DATA_PARSE_EXCEPTIONS as exc:
+            _record_parse_error(health, "Coinpaprika ETH Dominance", exc, latency_ms=eth_dom_result.latency_ms)
+            data["ETH_Dom"] = PLACEHOLDER
 
     data["_health"] = health.export()
     return data
@@ -2228,21 +1780,29 @@ def _fetch_stablecoin_snapshot():
             headers=HEADERS,
         )
         pegged_assets = stablecoin_response.payload["peggedAssets"]
-        total = sum(item.get("circulating", {}).get("peggedUSD", 0) for item in pegged_assets)
+        # Faz 3: dolaşım değeri olmayan varlık toplama 0 olarak girmez; listede olmayan coin $0.0B yazılmaz.
+        circulating = [(item.get("circulating") or {}).get("peggedUSD") for item in pegged_assets]
+        total = sum(float(value) for value in circulating if value is not None)
+        if total <= 0:
+            raise ValueError("DeFiLlama stablecoin toplamı yok")
 
         def stablecoin_cap(symbol):
-            coin = next((item for item in pegged_assets if item["symbol"].upper() == symbol), None)
-            return coin["circulating"]["peggedUSD"] if coin else 0
+            coin = next((item for item in pegged_assets if str(item.get("symbol", "")).upper() == symbol), None)
+            value = (coin.get("circulating") or {}).get("peggedUSD") if coin else None
+            return float(value) if value is not None else None
+
+        def billions(value):
+            return f"${value/1e9:.1f}B" if value is not None else PLACEHOLDER
 
         usdt_cap = stablecoin_cap("USDT")
         usdc_cap = stablecoin_cap("USDC")
         dai_cap = stablecoin_cap("DAI")
         data["Total_Stable_Num"] = total
-        data["Total_Stable"] = f"${total/1e9:.1f}B"
-        data["USDT_MCap"] = f"${usdt_cap/1e9:.1f}B"
-        data["USDC_MCap"] = f"${usdc_cap/1e9:.1f}B"
-        data["DAI_MCap"] = f"${dai_cap/1e9:.1f}B"
-        data["USDT_Dom_Stable"] = f"%{usdt_cap/total*100:.1f}" if total > 0 else PLACEHOLDER
+        data["Total_Stable"] = billions(total)
+        data["USDT_MCap"] = billions(usdt_cap)
+        data["USDC_MCap"] = billions(usdc_cap)
+        data["DAI_MCap"] = billions(dai_cap)
+        data["USDT_Dom_Stable"] = f"%{usdt_cap/total*100:.1f}" if usdt_cap is not None else PLACEHOLDER
         data["STABLE_C_D"] = PLACEHOLDER
         health.success("DeFiLlama Stablecoins", stablecoin_response.latency_ms, stale_after_seconds=300)
     except FetchError as exc:
@@ -2329,7 +1889,11 @@ def _fetch_macro_snapshot(fred_api_key=""):
     else:
         try:
             observations = fed_response.payload["observations"]
-            data["FED"] = f"%{observations[0]['value']}"
+            raw_fed = str(observations[0]["value"]).strip()
+            # FRED eksik gözlemi "." olarak döner (D-1): float() ValueError → FAIL, "%." yazılmaz.
+            if not math.isfinite(float(raw_fed)):
+                raise ValueError(f"FEDFUNDS value invalid: {raw_fed}")
+            data["FED"] = f"%{raw_fed}"
             health.success("FRED FEDFUNDS", fed_response.latency_ms, stale_after_seconds=21600)
         except DATA_PARSE_EXCEPTIONS as exc:
             _record_parse_error(
@@ -2351,47 +1915,59 @@ def _fetch_onchain_snapshot():
 def _fetch_sentiment_snapshot():
     data = {}
     health = HealthRecorder()
-    fng_response = None
-    try:
-        fng_response = safe_fetch_json(
-            "Alternative.me FNG", "https://api.alternative.me/fng/?limit=2", timeout=5, headers=HEADERS
-        )
-        fng = fng_response.payload["data"]
-        data["FNG"] = f"{fng[0]['value']} ({fng[0]['value_classification']})"
-        data["FNG_PREV"] = f"{fng[1]['value']} ({fng[1]['value_classification']})"
-        data["FNG_NUM"] = int(fng[0]["value"])
-        health.success("Alternative.me FNG", fng_response.latency_ms, stale_after_seconds=1800)
-    except FetchError as exc:
-        _record_fetch_error(health, "Alternative.me FNG", exc, stale_after_seconds=1800)
-        _set_defaults(data, {"FNG": PLACEHOLDER, "FNG_PREV": PLACEHOLDER, "FNG_NUM": 0})
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health,
-            "Alternative.me FNG",
-            exc,
-            latency_ms=fng_response.latency_ms if fng_response else None,
-            stale_after_seconds=1800,
-        )
-        _set_defaults(data, {"FNG": PLACEHOLDER, "FNG_PREV": PLACEHOLDER, "FNG_NUM": 0})
 
-    # Stock Market Fear & Greed (yfinance bazlı composite)
-    try:
-        stock_fng = _compute_stock_fng()
-        data.update(stock_fng)
-    except Exception:
-        _set_defaults(
-            data,
-            {
-                "STOCK_FNG_NUM": 0,
-                "STOCK_FNG": PLACEHOLDER,
-                "STOCK_FNG_LABEL": PLACEHOLDER,
-                "STOCK_FNG_VIX": 0,
-                "STOCK_FNG_MOM": 0,
-                "STOCK_FNG_BRD": 0,
-            },
-        )
+    # Faz 7 (O-22): üç bağımsız kaynak paralel.
+    def _load_fng():
+        fng_response = None
+        try:
+            fng_response = safe_fetch_json(
+                "Alternative.me FNG", "https://api.alternative.me/fng/?limit=2", timeout=5, headers=HEADERS
+            )
+            fng = fng_response.payload["data"]
+            data["FNG"] = f"{fng[0]['value']} ({fng[0]['value_classification']})"
+            data["FNG_PREV"] = f"{fng[1]['value']} ({fng[1]['value_classification']})"
+            data["FNG_NUM"] = int(fng[0]["value"])
+            health.success("Alternative.me FNG", fng_response.latency_ms, stale_after_seconds=1800)
+        except FetchError as exc:
+            _record_fetch_error(health, "Alternative.me FNG", exc, stale_after_seconds=1800)
+            _set_defaults(data, {"FNG": PLACEHOLDER, "FNG_PREV": PLACEHOLDER, "FNG_NUM": None})
+        except DATA_PARSE_EXCEPTIONS as exc:
+            _record_parse_error(
+                health,
+                "Alternative.me FNG",
+                exc,
+                latency_ms=fng_response.latency_ms if fng_response else None,
+                stale_after_seconds=1800,
+            )
+            _set_defaults(data, {"FNG": PLACEHOLDER, "FNG_PREV": PLACEHOLDER, "FNG_NUM": None})
 
-    data["NEWS"] = _fetch_news(health)
+    def _load_stock_fng():
+        # Stock Market Fear & Greed (yfinance bazlı composite)
+        try:
+            stock_fng = _compute_stock_fng()
+            data.update(stock_fng)
+        except Exception:
+            _set_defaults(
+                data,
+                {
+                    "STOCK_FNG_NUM": None,
+                    "STOCK_FNG": PLACEHOLDER,
+                    "STOCK_FNG_LABEL": PLACEHOLDER,
+                    "STOCK_FNG_VIX": None,
+                    "STOCK_FNG_MOM": None,
+                    "STOCK_FNG_BRD": None,
+                },
+            )
+
+    def _load_news():
+        data["NEWS"] = _fetch_news(health)
+
+    _record_task_failures(
+        _run_parallel_tasks({"fng": _load_fng, "stock_fng": _load_stock_fng, "news": _load_news}, max_workers=3),
+        health,
+        {"fng": "Alternative.me FNG", "stock_fng": "Stock Fear & Greed", "news": "News Pipeline"},
+    )
+    data.setdefault("NEWS", [])
 
     data["_health"] = health.export()
     return data
@@ -2539,8 +2115,15 @@ def veri_motoru(fred_api_key=""):
             "calendar": _fetch_economic_calendar_snapshot,
         },
         max_workers=8,
+        deadline=time.monotonic() + VERI_MOTORU_BUDGET_SECONDS,
     )
-    data = _merge_result_payloads(*payloads.values())
+    # Faz 3: alt görev istisnası atılmaz; görev adına FAIL sağlık kaydı olur.
+    data = _merge_result_payloads(
+        *(
+            _task_failure_payload(name, payload) if isinstance(payload, Exception) else payload
+            for name, payload in payloads.items()
+        )
+    )
     data.setdefault("OI", PLACEHOLDER)
     data.setdefault("FR", PLACEHOLDER)
     data.setdefault("Taker", PLACEHOLDER)
@@ -2563,7 +2146,7 @@ def load_terminal_data(fred_api_key=""):
         "derivatives": turev_cek,
         "market_cap": fetch_live_market_cap_segments,
     }
-    payloads = _run_parallel_tasks(task_map, max_workers=3)
+    payloads = _run_parallel_tasks(task_map, max_workers=3, deadline=time.monotonic() + LOAD_BUDGET_SECONDS)
     normalized_payloads = [
         (
             payloads[task_name]
@@ -2592,20 +2175,45 @@ def load_terminal_data(fred_api_key=""):
     # Stable.C.D için de TOTAL_CAP_NUM'u (TradingView) referans alıyoruz.
     if data.get("Total_Stable_Num") and data.get("TOTAL_CAP_NUM"):
         data["STABLE_C_D"] = f"%{data['Total_Stable_Num']/data['TOTAL_CAP_NUM']*100:.2f}"
-        data["STABLE_C_D_SOURCE"] = "DeFiLlama / TradingView TOTAL"
+        # O-17: etiket sabit değil; paydanın gerçek kaynağı (TradingView ya da CoinGecko yedeği).
+        total_source = data.get("TOTAL_CAP_SOURCE")
+        total_label = total_source if total_source and total_source != PLACEHOLDER else "bilinmeyen kaynak"
+        data["STABLE_C_D_SOURCE"] = f"DeFiLlama / {total_label} TOTAL"
 
     # OI Notional: oiCcy (BTC) * BTC fiyatı → $B
-    try:
-        oi_btc = float(str(data.get("OI", "")).replace(",", "").replace(" BTC", "").strip())
-        btc_price = float(str(data.get("BTC_P", "")).replace("$", "").replace(",", "").strip())
-        if oi_btc > 0 and btc_price > 0:
-            notional_b = oi_btc * btc_price / 1e9
-            data["OI_NOTIONAL"] = f"${notional_b:.2f}B"
-        else:
-            data["OI_NOTIONAL"] = PLACEHOLDER
-    except (ValueError, TypeError):
+    oi_btc = parse_number(data.get("OI"))
+    btc_price = parse_number(data.get("BTC_P"))
+    if oi_btc is not None and btc_price is not None and oi_btc > 0 and btc_price > 0:
+        data["OI_NOTIONAL"] = f"${oi_btc * btc_price / 1e9:.2f}B"
+    else:
         data["OI_NOTIONAL"] = PLACEHOLDER
     return data
+
+
+def _ls_signal(ratio: float) -> str:
+    if ratio > 1:
+        return "Long ağırlıklı"
+    if ratio < 1:
+        return "Short ağırlıklı"
+    return "Dengeli"
+
+
+def _parse_okx_long_short(row) -> tuple[float, float, float]:
+    """OKX L/S satırı → (oran, long%, short%). Tanınmayan alan ya da geçersiz oran ValueError (Faz 3, K-4)."""
+    if isinstance(row, dict) and "longRatio" in row and "shortRatio" in row:
+        long_share = float(row["longRatio"])
+        short_share = float(row["shortRatio"])
+        if not (math.isfinite(long_share) and math.isfinite(short_share)) or long_share < 0 or short_share <= 0:
+            raise ValueError(f"OKX long/short shares invalid: {long_share}/{short_share}")
+        total = long_share + short_share
+        return long_share / short_share, long_share / total * 100, short_share / total * 100
+    if isinstance(row, (list, tuple)) and len(row) >= 2:
+        ratio = float(row[1])
+        if not math.isfinite(ratio) or ratio <= 0:
+            raise ValueError(f"OKX long/short ratio invalid: {ratio}")
+        long_pct = ratio / (1 + ratio) * 100
+        return ratio, long_pct, 100 - long_pct
+    raise ValueError(f"OKX long/short schema not recognised: {str(row)[:80]}")
 
 
 @_cache_data_headless_safe(ttl=FAST_TTL)
@@ -2613,163 +2221,167 @@ def turev_cek():
     data = {}
     health = HealthRecorder()
 
-    funding_response = None
-    try:
-        funding_response = safe_fetch_json(
-            "OKX Funding",
-            "https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP",
-            timeout=6,
-            headers=HEADERS,
-        )
-        data["FR"] = f"%{float(funding_response.payload['data'][0]['fundingRate'])*100:.4f}"
-        health.success("OKX Funding", funding_response.latency_ms, stale_after_seconds=300)
-    except FetchError as exc:
-        _record_fetch_error(health, "OKX Funding", exc, stale_after_seconds=300)
-        data["FR"] = PLACEHOLDER
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health,
-            "OKX Funding",
-            exc,
-            latency_ms=funding_response.latency_ms if funding_response else None,
-            stale_after_seconds=300,
-        )
-        data["FR"] = PLACEHOLDER
-
-    open_interest_response = None
-    try:
-        open_interest_response = safe_fetch_json(
-            "OKX Open Interest",
-            "https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP",
-            timeout=6,
-            headers=HEADERS,
-        )
-        data["OI"] = f"{float(open_interest_response.payload['data'][0]['oiCcy']):,.2f} BTC"
-        health.success("OKX Open Interest", open_interest_response.latency_ms, stale_after_seconds=300)
-    except FetchError as exc:
-        _record_fetch_error(health, "OKX Open Interest", exc, stale_after_seconds=300)
-        data["OI"] = PLACEHOLDER
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health,
-            "OKX Open Interest",
-            exc,
-            latency_ms=open_interest_response.latency_ms if open_interest_response else None,
-            stale_after_seconds=300,
-        )
-        data["OI"] = PLACEHOLDER
-
-    taker_response = None
-    try:
-        taker_response = safe_fetch_json(
-            "OKX Taker Volume",
-            "https://www.okx.com/api/v5/rubik/stat/taker-volume?ccy=BTC&instType=CONTRACTS&period=1H",
-            timeout=6,
-            headers=HEADERS,
-        )
-        # OKX rubik taker-volume satırı: [ts, sellVol, buyVol] (OKX API v5 dökümantasyonu).
-        # SA-28: Alan sırası doğrulanmadığı için sıra bir sabitte tutulur; değişirse tek yerden düzeltilir.
-        row = taker_response.payload["data"][0]
-        sell_volume = float(row[OKX_TAKER_SELL_INDEX])
-        buy_volume = float(row[OKX_TAKER_BUY_INDEX])
-        # SA-07: Sıfır payda veya hata durumunda sahte "1.000" yazılmaz; eksik veri olarak bırakılır.
-        data["Taker"] = f"{buy_volume/sell_volume:.3f}" if sell_volume > 0 else PLACEHOLDER
-        data["TAKER_FIELD_ORDER"] = "ts,sell,buy (OKX v5 doc; requires validation)"
-        health.success("OKX Taker Volume", taker_response.latency_ms, stale_after_seconds=300)
-    except FetchError as exc:
-        _record_fetch_error(health, "OKX Taker Volume", exc, stale_after_seconds=300)
-        data["Taker"] = PLACEHOLDER
-    except DATA_PARSE_EXCEPTIONS as exc:
-        _record_parse_error(
-            health,
-            "OKX Taker Volume",
-            exc,
-            latency_ms=taker_response.latency_ms if taker_response else None,
-            stale_after_seconds=300,
-        )
-        data["Taker"] = PLACEHOLDER
-
-    ls_done = False
-    ls_response = None
-    for url in [
-        "https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio-contract-top-trader?instId=BTC-USDT-SWAP&period=1H",
-        "https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy=BTC&period=1H",
-    ]:
+    # Faz 7 (O-22): bağımsız uç noktalar paralel.
+    def _load_funding():
+        funding_response = None
         try:
-            ls_response = safe_fetch_json("OKX Long/Short", url, timeout=6, headers=HEADERS)
-            ratio_data = ls_response.payload.get("data", [])
-            if not ratio_data:
-                raise ValueError("OKX long/short data empty")
-
-            first = ratio_data[0]
-            if isinstance(first, dict) and "longRatio" in first:
-                long_pct = float(first["longRatio"]) * 100
-                short_pct = float(first["shortRatio"]) * 100
-                ratio = long_pct / short_pct if short_pct > 0 else 1
-            else:
-                ratio = float(first[1]) if isinstance(first, list) else 1
-                long_pct = ratio / (1 + ratio) * 100
-                short_pct = 100 - long_pct
-
-            data["LS_Ratio"] = f"{ratio:.3f}"
-            data["Long_Pct"] = f"%{long_pct:.1f}"
-            data["Short_Pct"] = f"%{short_pct:.1f}"
-            data["LS_Signal"] = "Long ağırlıklı" if ratio > 1 else "Short ağırlıklı"
-            data["LS_SOURCE"] = "OKX top-trader ratio" if "top-trader" in url else "OKX account ratio"
-            health.success("OKX Long/Short", ls_response.latency_ms, stale_after_seconds=300)
-            ls_done = True
-            break
-        except FetchError as exc:
-            _record_fetch_error(health, "OKX Long/Short", exc, stale_after_seconds=300)
-        except DATA_PARSE_EXCEPTIONS as exc:
-            _record_parse_error(
-                health,
-                "OKX Long/Short",
-                exc,
-                latency_ms=ls_response.latency_ms if ls_response else None,
-                stale_after_seconds=300,
-            )
-
-    if not ls_done:
-        gate_response = None
-        try:
-            gate_response = safe_fetch_json(
-                "Gate.io Long/Short",
-                "https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=BTC_USDT&interval=1h&limit=1",
+            funding_response = safe_fetch_json(
+                "OKX Funding",
+                "https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP",
                 timeout=6,
                 headers=HEADERS,
             )
-            # SA-29: lsr_taker taker hacim oranıdır; OKX ile aynı tanım için hesap oranı (lsr_account) kullanılır.
-            raw_ratio = gate_response.payload[0].get("lsr_account")
-            if raw_ratio in (None, ""):
-                raise ValueError("Gate.io lsr_account missing")
-            ratio = float(raw_ratio)
-            if not math.isfinite(ratio) or ratio <= 0:
-                raise ValueError("Gate.io lsr_account invalid")
-            data["LS_SOURCE"] = "Gate.io account ratio"
-            long_pct = ratio / (1 + ratio) * 100
-            data["LS_Ratio"] = f"{ratio:.3f}"
-            data["Long_Pct"] = f"%{long_pct:.1f}"
-            data["Short_Pct"] = f"%{100-long_pct:.1f}"
-            data["LS_Signal"] = "Long ağırlıklı" if ratio > 1 else "Short ağırlıklı"
-            health.success("Gate.io Long/Short", gate_response.latency_ms, stale_after_seconds=300)
-            ls_done = True
+            data["FR"] = f"%{float(funding_response.payload['data'][0]['fundingRate'])*100:.4f}"
+            health.success("OKX Funding", funding_response.latency_ms, stale_after_seconds=300)
         except FetchError as exc:
-            _record_fetch_error(health, "Gate.io Long/Short", exc, stale_after_seconds=300)
+            _record_fetch_error(health, "OKX Funding", exc, stale_after_seconds=300)
+            data["FR"] = PLACEHOLDER
         except DATA_PARSE_EXCEPTIONS as exc:
             _record_parse_error(
                 health,
-                "Gate.io Long/Short",
+                "OKX Funding",
                 exc,
-                latency_ms=gate_response.latency_ms if gate_response else None,
+                latency_ms=funding_response.latency_ms if funding_response else None,
                 stale_after_seconds=300,
             )
+            data["FR"] = PLACEHOLDER
 
-    if not ls_done:
-        data["LS_Ratio"] = PLACEHOLDER
-        data["Long_Pct"] = PLACEHOLDER
-        data["Short_Pct"] = PLACEHOLDER
-        data["LS_Signal"] = PLACEHOLDER
+    def _load_open_interest():
+        open_interest_response = None
+        try:
+            open_interest_response = safe_fetch_json(
+                "OKX Open Interest",
+                "https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP",
+                timeout=6,
+                headers=HEADERS,
+            )
+            data["OI"] = f"{float(open_interest_response.payload['data'][0]['oiCcy']):,.2f} BTC"
+            health.success("OKX Open Interest", open_interest_response.latency_ms, stale_after_seconds=300)
+        except FetchError as exc:
+            _record_fetch_error(health, "OKX Open Interest", exc, stale_after_seconds=300)
+            data["OI"] = PLACEHOLDER
+        except DATA_PARSE_EXCEPTIONS as exc:
+            _record_parse_error(
+                health,
+                "OKX Open Interest",
+                exc,
+                latency_ms=open_interest_response.latency_ms if open_interest_response else None,
+                stale_after_seconds=300,
+            )
+            data["OI"] = PLACEHOLDER
 
+    def _load_taker():
+        taker_response = None
+        try:
+            taker_response = safe_fetch_json(
+                "OKX Taker Volume",
+                "https://www.okx.com/api/v5/rubik/stat/taker-volume?ccy=BTC&instType=CONTRACTS&period=1H",
+                timeout=6,
+                headers=HEADERS,
+            )
+            # OKX rubik taker-volume satırı: [ts, sellVol, buyVol] (OKX API v5 dökümantasyonu).
+            # SA-28: Alan sırası doğrulanmadığı için sıra bir sabitte tutulur; değişirse tek yerden düzeltilir.
+            row = taker_response.payload["data"][0]
+            sell_volume = float(row[OKX_TAKER_SELL_INDEX])
+            buy_volume = float(row[OKX_TAKER_BUY_INDEX])
+            # SA-07: Sıfır payda veya hata durumunda sahte "1.000" yazılmaz; eksik veri olarak bırakılır.
+            data["Taker"] = f"{buy_volume/sell_volume:.3f}" if sell_volume > 0 else PLACEHOLDER
+            data["TAKER_FIELD_ORDER"] = "ts,sell,buy (OKX v5 doc; requires validation)"
+            health.success("OKX Taker Volume", taker_response.latency_ms, stale_after_seconds=300)
+        except FetchError as exc:
+            _record_fetch_error(health, "OKX Taker Volume", exc, stale_after_seconds=300)
+            data["Taker"] = PLACEHOLDER
+        except DATA_PARSE_EXCEPTIONS as exc:
+            _record_parse_error(
+                health,
+                "OKX Taker Volume",
+                exc,
+                latency_ms=taker_response.latency_ms if taker_response else None,
+                stale_after_seconds=300,
+            )
+            data["Taker"] = PLACEHOLDER
+
+    def _load_long_short():
+        ls_done = False
+        ls_response = None
+        for url in [
+            "https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio-contract-top-trader?instId=BTC-USDT-SWAP&period=1H",
+            "https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy=BTC&period=1H",
+        ]:
+            try:
+                ls_response = safe_fetch_json("OKX Long/Short", url, timeout=6, headers=HEADERS)
+                ratio_data = ls_response.payload.get("data", [])
+                if not ratio_data:
+                    raise ValueError("OKX long/short data empty")
+
+                ratio, long_pct, short_pct = _parse_okx_long_short(ratio_data[0])
+                data["LS_Ratio"] = f"{ratio:.3f}"
+                data["Long_Pct"] = f"%{long_pct:.1f}"
+                data["Short_Pct"] = f"%{short_pct:.1f}"
+                data["LS_Signal"] = _ls_signal(ratio)
+                data["LS_SOURCE"] = "OKX top-trader ratio" if "top-trader" in url else "OKX account ratio"
+                health.success("OKX Long/Short", ls_response.latency_ms, stale_after_seconds=300)
+                ls_done = True
+                break
+            except FetchError as exc:
+                _record_fetch_error(health, "OKX Long/Short", exc, stale_after_seconds=300)
+            except DATA_PARSE_EXCEPTIONS as exc:
+                _record_parse_error(
+                    health,
+                    "OKX Long/Short",
+                    exc,
+                    latency_ms=ls_response.latency_ms if ls_response else None,
+                    stale_after_seconds=300,
+                )
+
+        if not ls_done:
+            gate_response = None
+            try:
+                gate_response = safe_fetch_json(
+                    "Gate.io Long/Short",
+                    "https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=BTC_USDT&interval=1h&limit=1",
+                    timeout=6,
+                    headers=HEADERS,
+                )
+                # SA-29: lsr_taker taker hacim oranıdır; OKX ile aynı tanım için hesap oranı (lsr_account) kullanılır.
+                raw_ratio = gate_response.payload[0].get("lsr_account")
+                if raw_ratio in (None, ""):
+                    raise ValueError("Gate.io lsr_account missing")
+                ratio = float(raw_ratio)
+                if not math.isfinite(ratio) or ratio <= 0:
+                    raise ValueError("Gate.io lsr_account invalid")
+                data["LS_SOURCE"] = "Gate.io account ratio"
+                long_pct = ratio / (1 + ratio) * 100
+                data["LS_Ratio"] = f"{ratio:.3f}"
+                data["Long_Pct"] = f"%{long_pct:.1f}"
+                data["Short_Pct"] = f"%{100-long_pct:.1f}"
+                data["LS_Signal"] = _ls_signal(ratio)
+                health.success("Gate.io Long/Short", gate_response.latency_ms, stale_after_seconds=300)
+                ls_done = True
+            except FetchError as exc:
+                _record_fetch_error(health, "Gate.io Long/Short", exc, stale_after_seconds=300)
+            except DATA_PARSE_EXCEPTIONS as exc:
+                _record_parse_error(
+                    health,
+                    "Gate.io Long/Short",
+                    exc,
+                    latency_ms=gate_response.latency_ms if gate_response else None,
+                    stale_after_seconds=300,
+                )
+
+        if not ls_done:
+            data["LS_Ratio"] = PLACEHOLDER
+            data["Long_Pct"] = PLACEHOLDER
+            data["Short_Pct"] = PLACEHOLDER
+            data["LS_Signal"] = PLACEHOLDER
+
+    _record_task_failures(
+        _run_parallel_tasks(
+            {"funding": _load_funding, "oi": _load_open_interest, "taker": _load_taker, "ls": _load_long_short},
+            max_workers=4,
+        ),
+        health,
+        {"funding": "OKX Funding", "oi": "OKX Open Interest", "taker": "OKX Taker Volume", "ls": "OKX Long/Short"},
+    )
     data["_health"] = health.export()
     return data

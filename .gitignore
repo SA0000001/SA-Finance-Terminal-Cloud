@@ -2,9 +2,12 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
-pytest-cache-files-*/
+pytest-cache-files-*
 .local_state/
 .env.*
 !.env.example
 runtime/
 .streamlit/secrets.toml
+# Faz 2 (P-4): bülten çalışmasının yerel üretimleri repoya girmez
+reports/telemetry/
+reports/snapshots/

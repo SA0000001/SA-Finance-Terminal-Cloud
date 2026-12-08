@@ -2,6 +2,7 @@
 SA Finance Alpha Terminal - Layout Module
 Page header, Status Hub, sidebar. No business logic here.
 """
+
 import html as _html
 import re
 
@@ -9,6 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from domain.analytics import DEFAULT_PINNED_METRICS, METRIC_LABELS
+from domain.formatting import fmt_score
 from services.health import normalize_health_display_text
 from services.preferences import save_preferences
 from ui.components import clean_text, esc, render_health_bar
@@ -21,16 +23,16 @@ def normalize_health_cell(value) -> str:
 # ??? KULLANICI DOSTU HATA MESAJLARI ??????????????????????????????????????????
 
 _ERROR_PATTERNS: list[tuple[str, str]] = [
-    (r"HTTP 4(0[13]|29)",   "Veri kaynağı erişim reddetti - yakında otomatik yeniden denenecek."),
-    (r"HTTP 404",           "Veri kaynağı adresi değişmiş olabilir - geçici olarak atlanıyor."),
-    (r"HTTP 5\d\d",         "Veri kaynağı sunucu tarafında hata verdi - genellikle kısa sürede düzelir."),
+    (r"HTTP 4(0[13]|29)", "Veri kaynağı erişim reddetti - yakında otomatik yeniden denenecek."),
+    (r"HTTP 404", "Veri kaynağı adresi değişmiş olabilir - geçici olarak atlanıyor."),
+    (r"HTTP 5\d\d", "Veri kaynağı sunucu tarafında hata verdi - genellikle kısa sürede düzelir."),
     (r"timeout|Timeout|timed out", "Veri kaynağına bağlanılamadı (zaman aşımı) - otomatik yeniden denenecek."),
     (r"Connection|connection refused", "Veri kaynağına bağlantı kurulamadı - internet bağlantısını kontrol et."),
-    (r"JSONDecodeError|json|JSON",     "Veri kaynağından beklenmedik yanıt geldi - geçici olarak atlanıyor."),
+    (r"JSONDecodeError|json|JSON", "Veri kaynağından beklenmedik yanıt geldi - geçici olarak atlanıyor."),
     (r"KeyError|IndexError|TypeError", "Veri formatı değişimi olabilir - kaynak güncelleniyor."),
-    (r"Rate limit|rate limit|429",     "Veri kaynağı sorgu limitine ulaşıldı - biraz bekle, otomatik devam edecek."),
-    (r"SSL|ssl|certificate",           "Güvenli bağlantı hatası - veri kaynağı geçici olarak erişilemez."),
-    (r"No data|empty|boş",             "Bu kaynaktan şu an veri gelmiyor - bir sonraki güncellemeye kadar bekleniyor."),
+    (r"Rate limit|rate limit|429", "Veri kaynağı sorgu limitine ulaşıldı - biraz bekle, otomatik devam edecek."),
+    (r"SSL|ssl|certificate", "Güvenli bağlantı hatası - veri kaynağı geçici olarak erişilemez."),
+    (r"No data|empty|boş", "Bu kaynaktan şu an veri gelmiyor - bir sonraki güncellemeye kadar bekleniyor."),
 ]
 _ERROR_FALLBACK = "Veri kaynağında geçici bir sorun var - otomatik olarak yeniden denenecek."
 
@@ -52,7 +54,7 @@ def render_page_header(last_updated: str, health_summary: dict, brief: dict, pre
     başlıkta tekrar edilmez.
     """
     st.markdown(
-        f'''
+        f"""
         <div class="t-header">
             <div class="t-header-left">
                 <div class="t-wordmark">SA Finance Alpha Terminal</div>
@@ -66,13 +68,14 @@ def render_page_header(last_updated: str, health_summary: dict, brief: dict, pre
                 <div class="t-meta">İstanbul · {esc(last_updated)}</div>
             </div>
         </div>
-        ''',
+        """,
         unsafe_allow_html=True,
     )
     render_health_bar(health_summary)
 
 
 # --- STATUS HUB ??????????????????????????????????????????????????????????????
+
 
 def _issue_rows(health_summary: dict) -> list[dict]:
     """Dikkat isteyen kaynaklar: OK ve YEDEK (veri yedekten geldi) hariç."""
@@ -91,8 +94,8 @@ def _fallback_note_html(health_summary: dict) -> str:
 
 
 def render_status_hub(last_updated: str, health_summary: dict, alerts: list[dict], analytics: dict):
-    issue_rows  = _issue_rows(health_summary)
-    scores      = analytics["scores"]
+    issue_rows = _issue_rows(health_summary)
+    scores = analytics["scores"]
     issue_count = len(issue_rows)
     alert_count = len(alerts)
 
@@ -106,17 +109,17 @@ def render_status_hub(last_updated: str, health_summary: dict, alerts: list[dict
         f'<div class="sh-stat">'
         f'<span class="sh-stat-label">{esc(label)}</span>'
         f'<span class="sh-stat-value">{esc(value)}</span>'
-        f'</div>'
+        f"</div>"
         for label, value in [
-            ("Updated",    last_updated),
-            ("Alerts",     str(alert_count)),
-            ("Issues",     str(issue_count)),
-            ("Sinyal uyumu", f"{scores['confidence']}/100"),
+            ("Updated", last_updated),
+            ("Alerts", str(alert_count)),
+            ("Issues", str(issue_count)),
+            ("Sinyal uyumu", fmt_score(scores.get("confidence"), scores.get("available"))),
         ]
     )
 
     st.markdown(
-        f'''
+        f"""
         <div class="status-hub">
             <div class="sh-left">
                 <div class="sh-title">Operasyon Merkezi</div>
@@ -124,19 +127,19 @@ def render_status_hub(last_updated: str, health_summary: dict, alerts: list[dict
             </div>
             <div class="sh-stats">{stats_html}</div>
         </div>
-        ''',
+        """,
         unsafe_allow_html=True,
     )
 
     if issue_rows:
         with st.expander(f"Veri kaynağı sorunları ({issue_count})", expanded=False):
             for row in issue_rows[:6]:
-                source       = normalize_health_cell(row.get("Kaynak"))
-                raw_error    = normalize_health_cell(row.get("Hata"))
-                error        = friendly_error(raw_error)
-                status       = normalize_health_cell(row.get("Durum"))
+                source = normalize_health_cell(row.get("Kaynak"))
+                raw_error = normalize_health_cell(row.get("Hata"))
+                error = friendly_error(raw_error)
+                status = normalize_health_cell(row.get("Durum"))
                 last_success = normalize_health_cell(row.get("Son basarili"))
-                left, right  = st.columns([5, 1.2], vertical_alignment="top")
+                left, right = st.columns([5, 1.2], vertical_alignment="top")
                 with left:
                     st.markdown(
                         f"<div style='font-weight:600;font-size:0.86rem'>{_html.escape(source)}</div>"
@@ -161,13 +164,14 @@ def render_health_panel(health_summary: dict):
         st.info("Veri sağlığı bilgisi henüz oluşmadı.")
         return
     c1, c2, c3 = st.columns(3)
-    c1.metric("Sağlıklı",   health_summary.get("healthy_sources", 0))
-    c2.metric("Başarısız",  len(health_summary.get("failed_sources", [])))
-    c3.metric("Stale",      len(health_summary.get("stale_sources", [])))
+    c1.metric("Sağlıklı", health_summary.get("healthy_sources", 0))
+    c2.metric("Başarısız", len(health_summary.get("failed_sources", [])))
+    c3.metric("Stale", len(health_summary.get("stale_sources", [])))
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
 
 # ??? SIDEBAR ?????????????????????????????????????????????????????????????????
+
 
 def _render_sidebar_preferences():
     """Sidebar'da kalıcı Görünüm ve Uyarılar paneli."""
@@ -199,27 +203,51 @@ def _render_sidebar_preferences():
             "font-family:var(--font-mono);letter-spacing:0.1em;text-transform:uppercase'>Alarm eşikleri</div>",
             unsafe_allow_html=True,
         )
-        funding_above = st.number_input("Funding > X",     value=float(thresholds.get("funding_above", 0.01)), step=0.005, format="%.4f", key="sidebar_thr_funding")
-        vix_above     = st.number_input("VIX > Y",         value=float(thresholds.get("vix_above", 25.0)),     step=0.5,   format="%.2f", key="sidebar_thr_vix")
-        etf_flow      = st.number_input("ETF netflow < Z", value=float(thresholds.get("etf_flow_below", 0.0)), step=10.0,  format="%.1f", key="sidebar_thr_etf")
-        dxy_above     = st.number_input("DXY > W",         value=float(thresholds.get("dxy_above", 105.0)),    step=0.5,   format="%.2f", key="sidebar_thr_dxy")
+        funding_above = st.number_input(
+            "Funding > X",
+            value=float(thresholds.get("funding_above", 0.01)),
+            step=0.005,
+            format="%.4f",
+            key="sidebar_thr_funding",
+        )
+        vix_above = st.number_input(
+            "VIX > Y", value=float(thresholds.get("vix_above", 25.0)), step=0.5, format="%.2f", key="sidebar_thr_vix"
+        )
+        etf_flow = st.number_input(
+            "ETF netflow < Z",
+            value=float(thresholds.get("etf_flow_below", 0.0)),
+            step=10.0,
+            format="%.1f",
+            key="sidebar_thr_etf",
+        )
+        dxy_above = st.number_input(
+            "DXY > W", value=float(thresholds.get("dxy_above", 105.0)), step=0.5, format="%.2f", key="sidebar_thr_dxy"
+        )
 
         if st.button("Ayarları Kaydet", key="sidebar_pref_save", use_container_width=True):
-            prefs["view_mode"]      = view_mode
-            prefs["report_depth"]   = report_depth
+            prefs["view_mode"] = view_mode
+            prefs["report_depth"] = report_depth
             prefs["pinned_metrics"] = pinned_metrics[:8]
             prefs["thresholds"] = {
-                "funding_above":  funding_above,
-                "vix_above":      vix_above,
+                "funding_above": funding_above,
+                "vix_above": vix_above,
                 "etf_flow_below": etf_flow,
-                "dxy_above":      dxy_above,
+                "dxy_above": dxy_above,
             }
             save_preferences(prefs)
             st.session_state["preferences"] = prefs
             st.success("Ayarlar kaydedildi.")
 
 
-def render_sidebar(data, brief, last_updated: str, health_summary: dict, preferences: dict, alerts: list[dict], analytics: dict | None = None):
+def render_sidebar(
+    data,
+    brief,
+    last_updated: str,
+    health_summary: dict,
+    preferences: dict,
+    alerts: list[dict],
+    analytics: dict | None = None,
+):
     with st.sidebar:
         # ?? Başlık + zaman ????????????????????????????????????????????????????
         st.markdown(
@@ -251,9 +279,9 @@ def render_sidebar(data, brief, last_updated: str, health_summary: dict, prefere
         st.divider()
 
         # ?? Operasyon Merkezi (status hub) ????????????????????????????????????
-        scores      = (analytics or {}).get("scores", {})
-        confidence  = scores.get("confidence", "-") if scores else "-"
-        issue_rows  = _issue_rows(health_summary)
+        scores = (analytics or {}).get("scores", {})
+        confidence = fmt_score(scores.get("confidence"), scores.get("available"))
+        issue_rows = _issue_rows(health_summary)
         issue_count = len(issue_rows)
         alert_count = len(alerts)
 
@@ -262,18 +290,18 @@ def render_sidebar(data, brief, last_updated: str, health_summary: dict, prefere
             f'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px">'
             f'<span style="font-size:0.7rem;color:var(--text-muted)">Alarmlar <strong style="color:var(--text-primary)">{alert_count}</strong></span>'
             f'<span style="font-size:0.7rem;color:var(--text-muted)">Sorunlar <strong style="color:{"var(--negative)" if issue_count else "var(--positive)"}">{issue_count}</strong></span>'
-            f'<span style="font-size:0.7rem;color:var(--text-muted)">Sinyal uyumu <strong style="color:var(--text-primary)">{confidence}/100</strong></span>'
-            f'</div>'
-            f'{_fallback_note_html(health_summary)}',
+            f'<span style="font-size:0.7rem;color:var(--text-muted)">Sinyal uyumu <strong style="color:var(--text-primary)">{esc(confidence)}</strong></span>'
+            f"</div>"
+            f"{_fallback_note_html(health_summary)}",
             unsafe_allow_html=True,
         )
 
         if issue_rows:
             with st.expander(f"Veri kaynağı sorunları ({issue_count})", expanded=False):
                 for row in issue_rows[:6]:
-                    source    = normalize_health_cell(row.get("Kaynak"))
+                    source = normalize_health_cell(row.get("Kaynak"))
                     raw_error = normalize_health_cell(row.get("Hata"))
-                    error     = friendly_error(raw_error)
+                    error = friendly_error(raw_error)
                     st.markdown(
                         f"<div style='font-size:0.78rem;font-weight:600;margin-bottom:1px'>{_html.escape(source)}</div>"
                         f"<div style='font-size:0.72rem;color:var(--text-muted);margin-bottom:6px'>{_html.escape(error)}</div>",

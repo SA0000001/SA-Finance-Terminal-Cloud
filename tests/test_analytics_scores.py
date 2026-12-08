@@ -42,6 +42,17 @@ def test_build_regime_scores_returns_factor_model_and_fragility_overlay():
             "DAX_C": "0.52%",
             "FTSE_C": "0.40%",
             "NIKKEI_C": "1.20%",
+            # Faz 4 eksik veri politikası (en kötü durum): senaryo tam veriyle kurulur; eksik
+            # altcoin ve stablecoin girdileri artık skoru düşürür.
+            "Total_Stable_Num": 235.2e9,
+            "ETH_C": "4.80%",
+            "SOL_C": "6.10%",
+            "BNB_C": "2.90%",
+            "XRP_C": "4.20%",
+            "ADA_C": "3.10%",
+            "AVAX_C": "5.40%",
+            "DOT_C": "2.70%",
+            "LINK_C": "4.40%",
         }
     )
 

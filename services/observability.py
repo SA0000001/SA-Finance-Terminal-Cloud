@@ -153,12 +153,12 @@ def export_production_artifacts(
     result = {"telemetry_path": None, "snapshot_path": None, "warnings": []}
     try:
         result["telemetry_path"] = str(write_telemetry_jsonl(analytics, telemetry_path, timestamp=timestamp))
-    except OSError as exc:
-        result["warnings"].append(f"Telemetry export failed: {exc}")
+    except Exception as exc:  # noqa: BLE001 — gözlemlenebilirlik hatası bülteni engellemez (Faz 2)
+        result["warnings"].append(f"Telemetry export failed: {type(exc).__name__}: {exc}")
 
     try:
         result["snapshot_path"] = str(archive_raw_snapshot(data, analytics, snapshot_dir, timestamp=timestamp))
-    except OSError as exc:
-        result["warnings"].append(f"Snapshot archive failed: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        result["warnings"].append(f"Snapshot archive failed: {type(exc).__name__}: {exc}")
 
     return result

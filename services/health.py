@@ -4,7 +4,9 @@ import html
 import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
+from domain.formatting import PLACEHOLDER
 from domain.source_fallbacks import covering_fallback
 
 
@@ -52,6 +54,7 @@ class HealthRecorder:
             "fetched_at": now,
             "last_success_at": now,
             "error": "",
+            "partial": False,  # Faz 3 (D-2): tam başarı önceki PARTIAL işaretini temizler
             "stale_after_seconds": stale_after_seconds or stale_after_for_source(source),
         }
 
@@ -87,6 +90,38 @@ def is_stale(entry: dict, now: datetime | None = None) -> bool:
     return (now - last_success).total_seconds() > threshold
 
 
+LIVE_MAX_AGE_SECONDS = 900
+ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
+
+
+def data_freshness(health: dict[str, dict] | None, now: datetime | None = None) -> dict:
+    """Gösterilen verinin gerçek yaşı (plan Faz 5): "LIVE" pill'i ve "son güncelleme" buradan gelir.
+
+    En yeni başarılı çekim zamanı esas alınır. Hiç başarılı çekim yoksa güncelleme zamanı "—" ve
+    canlı değil. Sayfanın açıldığı an hiçbir zaman "son güncelleme" olarak gösterilmez.
+    """
+    now = now or datetime.now(timezone.utc)
+    stamps = [
+        parsed
+        for entry in (health or {}).values()
+        if isinstance(entry, dict)
+        for parsed in [parse_iso_datetime(entry.get("last_success_at"))]
+        if parsed is not None
+    ]
+    if not stamps:
+        return {"live": False, "label": "VERİ YOK", "updated": PLACEHOLDER, "age_seconds": None}
+    newest = max(stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc) for stamp in stamps)
+    age = max(0.0, (now - newest).total_seconds())
+    live = age <= LIVE_MAX_AGE_SECONDS
+    label = "LIVE" if live else f"GECİKMELİ · {int(age // 60)} dk"
+    return {
+        "live": live,
+        "label": label,
+        "updated": newest.astimezone(ISTANBUL_TZ).strftime("%d.%m.%Y %H:%M"),
+        "age_seconds": age,
+    }
+
+
 def merge_source_health(previous: dict[str, dict] | None, latest: dict[str, dict] | None) -> dict[str, dict]:
     previous = previous or {}
     latest = latest or {}
@@ -97,6 +132,10 @@ def merge_source_health(previous: dict[str, dict] | None, latest: dict[str, dict
     for source, entry in latest.items():
         merged_entry = dict(previous.get(source, {}))
         merged_entry.update(entry)
+        if entry.get("ok") and not entry.get("partial"):
+            # D-2: kaynak düzeldiyse önceki çalışmanın PARTIAL işareti ve notu taşınmaz.
+            merged_entry["partial"] = False
+            merged_entry["error"] = entry.get("error", "")
         merged_entry["source"] = source
         merged_entry["stale_after_seconds"] = (
             entry.get("stale_after_seconds")

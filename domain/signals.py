@@ -1,6 +1,6 @@
 import math
 
-PLACEHOLDER = "-"
+from domain.formatting import PLACEHOLDER, is_missing
 
 
 def badge_class(text: str):
@@ -130,7 +130,7 @@ def build_orderbook_signal(data):
         detail = " | ".join(
             f"{item['name']} {item['support']}"
             for item in snapshots
-            if item["name"] in support_names and item["support"] != PLACEHOLDER
+            if item["name"] in support_names and not is_missing(item["support"])
         )
         return {
             "title": "Ortak destek guclu",
@@ -143,7 +143,7 @@ def build_orderbook_signal(data):
         detail = " | ".join(
             f"{item['name']} {item['resistance']}"
             for item in snapshots
-            if item["name"] in resistance_names and item["resistance"] != PLACEHOLDER
+            if item["name"] in resistance_names and not is_missing(item["resistance"])
         )
         return {
             "title": "Ortak direnc guclu",
@@ -155,7 +155,7 @@ def build_orderbook_signal(data):
     detail = " | ".join(
         f"{item['name']} {item['support']} / {item['resistance']}"
         for item in snapshots
-        if item["support"] != PLACEHOLDER or item["resistance"] != PLACEHOLDER
+        if not is_missing(item["support"]) or not is_missing(item["resistance"])
     )
     return {
         "title": "Seviyeler karisik",

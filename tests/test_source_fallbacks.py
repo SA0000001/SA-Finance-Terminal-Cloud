@@ -13,7 +13,8 @@ FAIL = {"ok": False, "error": "HTTP 429"}
 def _state():
     return {
         "TradingView Market Cap": FAIL,
-        "CoinGecko Global": OK,
+        "CoinGecko Global (mcap)": OK,
+        "CoinGecko Global (usdt)": OK,
         "TradingView USDT.D": FAIL,
         "CoinDesk News": FAIL,
         "CryptoCompare News": FAIL,
@@ -24,7 +25,10 @@ def _state():
 
 def test_failed_primary_with_working_backup_is_not_a_failure():
     failed, covered = split_failures(_state())
-    assert covered == {"TradingView Market Cap": "CoinGecko Global", "TradingView USDT.D": "CoinGecko Global"}
+    assert covered == {
+        "TradingView Market Cap": "CoinGecko Global (mcap)",
+        "TradingView USDT.D": "CoinGecko Global (usdt)",
+    }
     assert failed == ["CoinDesk News", "CryptoCompare News", "FRED Net Liquidity"]
 
 
@@ -36,6 +40,14 @@ def test_health_summary_marks_backup_rows_and_counts_consistently():
     assert set(summary["fallback_sources"]) == {"TradingView Market Cap", "TradingView USDT.D"}
     # Sağlık barı, uyarı bandı ve telemetri aynı arıza listesini görür.
     assert summary["failed_sources"] == _failed_sources({"_health": _state()})
+
+
+def test_backup_of_other_path_does_not_cover():
+    """Faz 3 (K7): USDT.D yolunun CoinGecko başarısı Market Cap hatasını örtmez."""
+    state = {"TradingView Market Cap": FAIL, "CoinGecko Global (usdt)": OK}
+    failed, covered = split_failures(state)
+    assert failed == ["TradingView Market Cap"]
+    assert covered == {}
 
 
 def test_news_failure_is_covered_when_any_news_source_works():

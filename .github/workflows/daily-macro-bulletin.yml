@@ -33,6 +33,11 @@ on:
         default: "google/gemini-2.5-flash"
         type: string
 
+# P15: üst üste binen çalışmalar sıraya girer; çalışan iş iptal edilmez (K4).
+concurrency:
+  group: bulletin
+  cancel-in-progress: false
+
 jobs:
   send-bulletin:
     runs-on: ubuntu-latest
@@ -67,32 +72,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      # Hangi slot olduğunu otomatik belirle
-      # workflow_dispatch'ten geliyorsa input kullan
-      # schedule'dan geliyorsa saate göre karar ver
-      - name: Determine bulletin slot
-        id: slot
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            SLOT="${{ github.event.inputs.slot || '2245' }}"
-          else
-            # UTC saatine göre slot belirle
-            HOUR=$(date -u +%H)
-            MINUTE=$(date -u +%M)
-            TIME="${HOUR}${MINUTE}"
-            # 14:59 UTC'ye kadar → 1630 slot, sonrası → 2245 slot
-            if [ "$HOUR" -le "14" ]; then
-              SLOT="1630"
-            else
-              SLOT="2245"
-            fi
-          fi
-          echo "slot=$SLOT" >> $GITHUB_OUTPUT
-          echo "Slot belirlendi: $SLOT"
-
+      # K3: Slot çalışma saatinden değil, tetikleyen cron ifadesinden belirlenir (services/reports.resolve_slot).
+      # GITHUB_EVENT_NAME Actions tarafından otomatik verilir; manuel çalışmada slot girdisi kullanılır.
       - name: Send Telegram Macro Bulten
+        id: bulletin
         env:
-          BULLETIN_SLOT: ${{ steps.slot.outputs.slot }}
+          BULLETIN_SCHEDULE: ${{ github.event.schedule }}
+          BULLETIN_SLOT: ${{ github.event.inputs.slot }}
         run: python notify.py
 
       # Üretilen rapor JSON'ını repoya commit et
@@ -108,9 +94,10 @@ jobs:
           if git diff --staged --quiet; then
             echo "Commit edilecek degisiklik yok."
           else
-            SLOT="${{ steps.slot.outputs.slot }}"
             DATE=$(date +'%Y-%m-%d %H:%M TRT')
-            git commit -m "report: ${SLOT} bulteni ${DATE}"
-            git push
+            git commit -m "report: ${{ steps.bulletin.outputs.slot }} bulteni ${{ steps.bulletin.outputs.scheduled_date }} (uretim ${DATE})"
+            # K4: araya giren commit'ler (kod veya başka rapor) push'u reddettirmesin.
+            git pull --rebase origin "${{ github.ref_name }}"
+            git push origin "HEAD:${{ github.ref_name }}"
             echo "Rapor repoya push edildi."
           fi

@@ -1,11 +1,20 @@
+from domain.analytics import etf_flow_if_fresh
+from domain.formatting import PLACEHOLDER, is_missing
 from domain.parsers import parse_number
 from domain.signals import badge_class
 
-PLACEHOLDER = "-"
-
 
 def _why(*items):
-    return [item for item in items if item and PLACEHOLDER not in item][:3]
+    """Gerekçe satırları; değeri eksik olan satır (son kelimesi yer tutucu) atılır.
+
+    Negatif değerler ("BTC -3.20%") korunur: yalnızca değerin tamamı yer tutucuysa satır düşer.
+    """
+    kept = []
+    for item in items:
+        if not item or PLACEHOLDER in item or is_missing(item.rsplit(" ", 1)[-1]):
+            continue
+        kept.append(item)
+    return kept[:3]
 
 
 def build_market_brief(data):
@@ -15,13 +24,13 @@ def build_market_brief(data):
     stable_c_d = parse_number(data.get("STABLE_C_D"))
     vix = parse_number(data.get("VIX"))
     etf_flow_total = data.get("ETF_FLOW_TOTAL", PLACEHOLDER)
-    etf_flow_num = parse_number(etf_flow_total)
+    etf_flow_num = etf_flow_if_fresh(data)  # O-15: bayat akış likidite yönünü belirlemez
     etf_flow_date = data.get("ETF_FLOW_DATE", PLACEHOLDER)
     ls_signal = data.get("LS_Signal", PLACEHOLDER)
     orderbook_signal = data.get("ORDERBOOK_SIGNAL", PLACEHOLDER)
     orderbook_detail = data.get("ORDERBOOK_SIGNAL_DETAIL", PLACEHOLDER)
     has_positioning_data = any(parse_number(data.get(key)) is not None for key in ("FR", "LS_Ratio", "Taker")) or any(
-        data.get(key, PLACEHOLDER) != PLACEHOLDER for key in ("LS_Signal", "Long_Pct", "Short_Pct")
+        not is_missing(data.get(key)) for key in ("LS_Signal", "Long_Pct", "Short_Pct")
     )
 
     if btc_change is not None and btc_change >= 2:
@@ -169,7 +178,7 @@ def build_market_brief(data):
             ),
         }
 
-    if orderbook_signal == PLACEHOLDER and orderbook_detail == PLACEHOLDER:
+    if is_missing(orderbook_signal) and is_missing(orderbook_detail):
         focus = {
             "label": "Odak Seviye",
             "title": "Order book teyidi bekleniyor",

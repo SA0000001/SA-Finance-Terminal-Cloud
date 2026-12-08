@@ -8,11 +8,7 @@ Bu modüldeki fonksiyonlar yalnızca HTML üretir (Streamlit çağırmaz); böyl
 
 from __future__ import annotations
 
-import json
 from html import escape
-from pathlib import Path
-
-from domain.parsers import parse_number
 
 PLACEHOLDER_VALUES = {None, "", "-", "—", "Veri bekleniyor", "N/A"}
 
@@ -116,9 +112,7 @@ def factor_explanation(key: str, factor: dict, data: dict) -> str:
             return f"VIX {vix} ({vix_c})"
         return _join_present([("VIX", vix), ("VIX Δ", vix_c)])
     if key == "positioning":
-        return _join_present(
-            [("Funding", data.get("FR")), ("L/S", data.get("LS_Ratio")), ("Taker", data.get("Taker"))]
-        )
+        return _join_present([("Funding", data.get("FR")), ("L/S", data.get("LS_Ratio")), ("Taker", data.get("Taker"))])
     if key == "participation":
         subs = factor.get("subfactors") or {}
         macro, crypto = subs.get("macro", {}), subs.get("crypto", {})
@@ -130,39 +124,59 @@ def factor_explanation(key: str, factor: dict, data: dict) -> str:
     return escape(str(factor.get("summary", "")))
 
 
-def load_regime_history(archive_dir: str | Path, limit: int = 14) -> list[int]:
-    """Bülten arşivinden (reports/archive/YYYY-MM-DD_2245.json) son `limit` günün rejim skorları."""
-    directory = Path(archive_dir)
-    if not directory.is_dir():
-        return []
-    values: list[int] = []
-    for path in sorted(directory.glob("*_2245.json"))[-limit:]:
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        score = parse_number((record.get("regime") or {}).get("score")) if isinstance(record, dict) else None
-        if score is not None:
-            values.append(int(round(score)))
-    return values
+def _history_points(values) -> list[tuple[str | None, int | None]]:
+    """Geçmişi (tarih, skor) çiftlerine çevirir; düz sayı listesi ardışık, tarihsiz günler sayılır."""
+    points = []
+    for item in values or []:
+        if isinstance(item, (tuple, list)) and len(item) == 2:
+            points.append((item[0], item[1]))
+        else:
+            points.append((None, item))
+    return points
 
 
-def sparkline_svg(values: list[int], width: int = 600, height: int = 40) -> str:
-    if len(values) < 2:
-        return (
-            "<div class='ov-spark-empty'>Rejim geçmişi henüz yok; bülten her çalıştığında bir gün eklenir.</div>"
-        )
-    lo, hi = min(values), max(values)
+def sparkline_svg(values, width: int = 600, height: int = 40) -> str:
+    """Rejim skoru şeridi. x ekseni günlere göre; skoru olmayan gün boşluk bırakır (P1)."""
+    points = _history_points(values)
+    present = [(i, day, v) for i, (day, v) in enumerate(points) if v is not None]
+    last_day = next((day for _, day, _ in reversed(present) if day), None)
+    last_txt = f"Son bülten: {last_day}" if last_day else ""
+    if len(present) < 2:
+        message = "Rejim geçmişi henüz yok; bülten her çalıştığında bir gün eklenir."
+        if last_txt:
+            message = f"{message} {last_txt}"
+        return f"<div class='ov-spark-empty'>{escape(message)}</div>"
+
+    lo = min(v for _, _, v in present)
+    hi = max(v for _, _, v in present)
     span = max(hi - lo, 10)
-    step = width / (len(values) - 1)
-    points = " ".join(
-        f"{i * step:.1f},{height - 4 - (v - lo) / span * (height - 8):.1f}" for i, v in enumerate(values)
+    step = width / max(len(points) - 1, 1)
+
+    def xy(i: int, v: int) -> str:
+        return f"{i * step:.1f},{height - 4 - (v - lo) / span * (height - 8):.1f}"
+
+    segments: list[list[str]] = []
+    previous = None
+    for i, _day, v in present:
+        if previous is None or i != previous + 1:
+            segments.append([])
+        segments[-1].append(xy(i, v))
+        previous = i
+    shapes = "".join(
+        (
+            f"<polyline fill='none' stroke='var(--text-muted)' stroke-width='1.5' points='{' '.join(seg)}'/>"
+            if len(seg) > 1
+            else f"<circle cx='{seg[0].split(',')[0]}' cy='{seg[0].split(',')[1]}' r='1.8' fill='var(--text-muted)'/>"
+        )
+        for seg in segments
     )
+    first_v, last_v = present[0][2], present[-1][2]
+    coverage = f"{len(present)}/{len(points)} gün"
+    label = " · ".join(part for part in (f"Rejim skoru, {coverage}", f"{first_v} → {last_v}", last_txt) if part)
     return (
         f"<svg class='ov-spark' viewBox='0 0 {width} {height}' preserveAspectRatio='none' role='img' "
-        f"aria-label='Rejim skoru son {len(values)} gün'>"
-        f"<polyline fill='none' stroke='var(--text-muted)' stroke-width='1.5' points='{points}'/></svg>"
-        f"<div class='ov-spark-label'>Rejim skoru, son {len(values)} bülten · {values[0]} → {values[-1]}</div>"
+        f"aria-label='Rejim skoru, {coverage}'>{shapes}</svg>"
+        f"<div class='ov-spark-label'>{escape(label)}</div>"
     )
 
 
@@ -170,7 +184,10 @@ def _pill(text: str, tone: str) -> str:
     return f"<span class='ov-pill ov-tone-{tone}'>{escape(text)}</span>"
 
 
-def decision_card_html(analytics: dict, history: list[int] | None = None) -> str:
+DECISION_DISCLAIMER = "Kalibre edilmemiş sezgisel skor · yatırım tavsiyesi değildir"
+
+
+def decision_card_html(analytics: dict, history: list | None = None) -> str:
     scores = analytics.get("scores", {})
     verdict = (analytics.get("decision") or {}).get("verdict") or {}
     roo = analytics.get("risk_on_off") or {}
@@ -235,6 +252,9 @@ def decision_card_html(analytics: dict, history: list[int] | None = None) -> str
         "</div>"
         f"<div class='ov-stats'>{stats_html}</div>"
         f"{spark}"
+        # Faz 6 (Y-10): kartın ne olduğu her zaman açıkça yazılır.
+        "<div class='ov-disclaimer' style='margin-top:8px;font-size:0.7rem;color:var(--text-muted)'>"
+        f"{escape(DECISION_DISCLAIMER)}</div>"
         "</div>"
     )
 
@@ -259,7 +279,9 @@ def factor_strip_html(scores: dict, data: dict) -> str:
         source = scores.get("participation", factor) if key == "participation" else factor
         explanation = factor_explanation(key, source, data) if available else "Veri yok; skora katılmadı"
         weak_tag = (
-            " <span class='ov-text-warning'>· zayıf halka</span>" if available and factor.get("label") == weakest else ""
+            " <span class='ov-text-warning'>· zayıf halka</span>"
+            if available and factor.get("label") == weakest
+            else ""
         )
         rows.append(
             "<div class='ov-row'>"
@@ -286,7 +308,9 @@ def factor_strip_html(scores: dict, data: dict) -> str:
 def levels_html(data: dict, scores: dict) -> str:
     support, resistance = data.get("Sup_Wall"), data.get("Res_Wall")
     if _present(support) or _present(resistance):
-        levels = f"Destek {support if _present(support) else '—'} · Direnç {resistance if _present(resistance) else '—'}"
+        levels = (
+            f"Destek {support if _present(support) else '—'} · Direnç {resistance if _present(resistance) else '—'}"
+        )
     else:
         levels = "Order book seviyesi yok"
     invalidate = (scores.get("invalidate_conditions") or ["Belirgin bir bozulma koşulu yok"])[0]

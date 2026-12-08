@@ -10,8 +10,10 @@ Saf fonksiyonlar; Streamlit veya ağ çağrısı yok.
 from __future__ import annotations
 
 SOURCE_FALLBACKS: dict[str, tuple[str, ...]] = {
-    "TradingView Market Cap": ("CoinGecko Global", "CoinGecko Top10", "Coinpaprika Global"),
-    "TradingView USDT.D": ("CoinGecko Global", "Coinpaprika USDT"),
+    # K7: sağlık adları çağrı yolu başına benzersiz; başka yolun başarısı bu yolun hatasını örtmez.
+    # P5: Market Cap yedeği yalnızca aynı tanımı (TOTAL/TOTAL2/TOTAL3/OTHERS) üreten CoinGecko yoludur.
+    "TradingView Market Cap": ("CoinGecko Global (mcap)",),
+    "TradingView USDT.D": ("CoinGecko Global (usdt)", "Coinpaprika USDT"),
     "TradingView Indices": ("yFinance Indices (fallback)",),
     "TradingView Commodities": ("yFinance Commodities (fallback)",),
     "TradingView FX": ("yFinance FX (fallback)",),

@@ -227,7 +227,8 @@ def test_sa15_missing_etf_is_not_counted_as_aligned_momentum():
     missing = momentum(data)
     aligned = momentum(dict(data, ETF_FLOW_TOTAL="-100.0M $"))
     against = momentum(dict(data, ETF_FLOW_TOTAL="+100.0M $"))
-    assert against < missing < aligned
+    # Faz 4 eksik veri politikası (en kötü durum): eksik akış uyumsuz akış gibi sayılır, asla uyumlu değil.
+    assert missing == against < aligned
 
 
 def test_sa16_nan_inputs_are_missing_not_extreme():
