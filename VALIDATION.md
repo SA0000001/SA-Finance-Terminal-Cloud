@@ -58,6 +58,25 @@ Bunların düzeltilmesi ağırlık, eşik, formül ya da kapı değişikliği ge
 
 Q8-5 eksik veriyle ilgilidir, ama Faz 4 metamorfik ailesinin (overall, faktör, kapsam, karar) dışındadır. Risk On/Off ayrı bir gösterim sinyalidir; karar ona yalnızca RISK OFF kapısıyla bağlıdır. Bu kapının eksik veride gevşemediği silme ailesinde doğrulandı. Bölgeyi 0 ile doldurmak sahte bir "RISK OFF" sinyali üretirdi (P1). Faz 5'te kullanılamaz bölge `UNKNOWN` gösterilecek; ağırlık tasarımı Faz 8'e kalır.
 
+## Faz 8a — walk-forward look-ahead ailesi (2026-12-08)
+
+Dosya: `tests/quant/test_walk_forward.py`. Modül: `domain/walk_forward.py` (saf), script: `scripts/walk_forward.py` (ağsız, yalnızca arşivi okur).
+
+| Aile | Test | Ne doğrular |
+|---|---|---|
+| Oracle | `test_forward_return_oracle` | 100 → 110 fiyatında 7 günlük getiri tam %10; ufku arşiv dışına taşan örnek etiketsiz. |
+| Eksik hedef günü | `test_missing_target_day_is_none_not_nearest`, `test_missing_price_or_score_is_none` | t+h günü yoksa etiket `None`; en yakın güne kaydırılmaz (P1). |
+| Look-ahead (sinyal) | `test_no_lookahead_signal_independent_of_future_records` | t'den sonraki tüm kayıtlar bozulsa da t'nin skor/overlay/karar/fiyatı değişmez (P7). |
+| Look-ahead (etiket) | `test_label_uses_only_t_and_t_plus_h` | Ara günlerin fiyatı değişse de etiket aynı kalır. |
+| Örneklem dışı izolasyon | `test_in_sample_cutoffs_ignore_out_of_sample_data` | Skor kesimleri yalnızca ayırma tarihi öncesinden öğrenilir; sonrası değişse de kesimler aynı. |
+| Embargo | `test_oos_evaluation_reports_both_periods` | Etiketi ayırma tarihini geçen örneklem-içi satır değerlendirmeye girmez. |
+| Bağımsız örnek | `test_effective_sample_uses_non_overlapping_windows` | Çakışan pencereler bağımsız gözlem sayılmaz (70 gün, h=30 → 2). |
+| İstatistik | `test_bucket_stats_counts_and_distribution`, `test_rank_ic_sign_and_missing` | Sınıf sayıları, medyan, isabet oranı; Spearman işareti; yetersiz veride `None`. |
+| Arşiv şema v4 | `test_model_snapshot_*`, `test_samples_prefer_model_block_when_present` | Model bloğu tam model çıktısını ve ham girdileri taşır; eksik girdi `None`; varsa eski alanlara tercih edilir. |
+| Hermetik script | `test_script_writes_report_from_archive` | Geçici arşivden rapor üretir; ağ ve proje klasörü kullanılmaz. |
+
+Sonuç ([docs/CALIBRATION-PRELIM.md](docs/CALIBRATION-PRELIM.md)): arşiv kalibrasyon için yetersiz (236 kayıt, karışık sürüm, tek rejim; 30 günde 8 bağımsız pencere). Eşik veya ağırlık değişikliği önerilmedi; Q8-1…Q8-5 `xfail` olarak kalır. Faz 8b giriş ölçütü: aynı `model_version` ile ≥ 180 kayıt, iki rejim, ≥ 60 gün örneklem dışı.
+
 ## Replay: öncesi (`babfc91`) / sonrası (Faz 4)
 
 Kurulum: `git archive HEAD` ile eski kod scratch klasörüne çıkarıldı. Aynı girdiler iki kodla, sabit saatle (2026-12-04 15:00 UTC) çalıştırıldı. Gerçek arşiv raporlarında ham girdi bulunmadığı için replay sentetik senaryolarla yapıldı.

@@ -195,3 +195,28 @@ def test_script_writes_report_from_archive(tmp_path):
     text = out.read_text(encoding="utf-8")
     assert "Örnek sayısı" in text and "Defensive" in text
     assert "örneklem dışı" in text.lower()
+
+
+# ── Sağlamlık: bülten yolunda model bloğu asla patlamaz (P12) ────────────────
+
+_WEIRD = [None, 1, "x", [], [1], float("nan"), True]
+
+
+@pytest.mark.parametrize("value", _WEIRD)
+def test_model_snapshot_never_raises_on_malformed_analytics(value):
+    shapes = [
+        {"scores": value},
+        {"scores": {"factors": value, "overall": value, "fragility": value}},
+        {"decision": value},
+        {"decision": {"verdict": value, "mqs": value}},
+        {"risk_on_off": value},
+    ]
+    for analytics in shapes:
+        snap = wf.model_snapshot({"FR": value}, analytics)
+        json.dumps(snap, allow_nan=False)  # NaN arşive yazılmaz
+
+
+def test_model_snapshot_nan_is_none():
+    snap = wf.model_snapshot({"FR": float("nan")}, {"scores": {"overall": float("nan")}})
+    assert snap["inputs"]["FR"] is None
+    assert snap["overall"] is None and snap["available"] is False

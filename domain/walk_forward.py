@@ -55,31 +55,53 @@ DEFAULT_HORIZONS = (7, 30)
 # ── Arşiv kaydı için model anlık görüntüsü ───────────────────────────────────
 
 
+def _number(value) -> float | None:
+    """Sonlu sayı ya da ``None``; NaN/sonsuz ve bool sayı değildir (P1)."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = parse_number(value)
+    except (TypeError, ValueError):
+        return None
+    if number is None or not math.isfinite(float(number)):
+        return None
+    return number
+
+
 def _score(value) -> float | int | None:
-    number = parse_number(value)
+    number = _number(value)
     if number is None:
         return None
     return int(number) if float(number).is_integer() else number
 
 
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _text(value) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
 def model_snapshot(data: dict | None, analytics: dict | None) -> dict:
     """Tam model çıktısı + sayısal girdiler. Kullanılamaz blok ve eksik girdi ``None`` olur (P1)."""
-    data = data or {}
-    analytics = analytics or {}
-    scores = analytics.get("scores") or {}
-    decision = analytics.get("decision") or {}
+    data = _dict(data)
+    analytics = _dict(analytics)
+    scores = _dict(analytics.get("scores"))
+    decision = _dict(analytics.get("decision"))
     regime_ok = scores.get("available") is not False
     overall = _score(scores.get("overall")) if regime_ok else None
 
     factors = {}
-    for factor in scores.get("factors") or []:
+    raw_factors = scores.get("factors")
+    for factor in raw_factors if isinstance(raw_factors, list) else []:
         if not isinstance(factor, dict) or factor.get("key") not in FACTOR_KEYS:
             continue
         usable = factor.get("available") is not False
         factors[factor["key"]] = {
             "score": _score(factor.get("score")) if usable else None,
             "available": bool(usable),
-            "coverage": parse_number(factor.get("coverage")),
+            "coverage": _number(factor.get("coverage")),
         }
 
     def _block_score(block) -> float | int | None:
@@ -87,28 +109,28 @@ def model_snapshot(data: dict | None, analytics: dict | None) -> dict:
             return None
         return _score(block.get("score"))
 
-    verdict = decision.get("verdict") if isinstance(decision.get("verdict"), dict) else {}
-    risk = analytics.get("risk_on_off") or {}
+    verdict = _dict(decision.get("verdict"))
+    risk = _dict(analytics.get("risk_on_off"))
     risk_ok = risk.get("available") is not False
     return {
         "model_version": MODEL_VERSION,
         "available": overall is not None,
         "overall": overall,
         "confidence": _score(scores.get("confidence")) if regime_ok else None,
-        "overlay": scores.get("overlay") if regime_ok else None,
+        "overlay": _text(scores.get("overlay")) if regime_ok else None,
         "factors": factors,
         "fragility": _block_score(scores.get("fragility")),
         "mqs": _block_score(decision.get("mqs")),
         "ews": _block_score(decision.get("ews")),
-        "verdict": verdict.get("verdict_en") or None,
-        "risk_off_gate": verdict.get("risk_off_gate"),
+        "verdict": _text(verdict.get("verdict_en")),
+        "risk_off_gate": verdict.get("risk_off_gate") if isinstance(verdict.get("risk_off_gate"), bool) else None,
         "risk_on_off": {
             "global_score": _score(risk.get("global_score")) if risk_ok else None,
             "strict_score": _score(risk.get("strict_score")) if risk_ok else None,
             "live_score": _score(risk.get("live_score")) if risk_ok else None,
-            "global_signal": risk.get("global_signal") if risk_ok else None,
+            "global_signal": _text(risk.get("global_signal")) if risk_ok else None,
         },
-        "inputs": {key: parse_number(data.get(key)) for key in INPUT_KEYS},
+        "inputs": {key: _number(data.get(key)) for key in INPUT_KEYS},
     }
 
 
