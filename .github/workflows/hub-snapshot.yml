@@ -1,0 +1,57 @@
+name: Hub Skor Anlik Goruntusu
+
+# Kontrol Merkezi (sa-finance-hub) için saatlik skor anlık görüntüsü.
+# Terminal sekmesindeki karar kartı ve Macro sekmesindeki Global Risk On/Off değerlerini
+# uygulamayla aynı yoldan hesaplayıp yalnızca hub_snapshot.json'u "hub-data" dalına yazar.
+# AI çağrısı, Telegram ve ana dala commit yoktur; Streamlit Cloud yeniden başlamaz.
+
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+
+# P15: üst üste binen çalışmalar sıraya girer; dal tek dosyalık, son yazan kazanır.
+concurrency:
+  group: hub-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+      TZ: Europe/Istanbul
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build snapshot
+        run: python scripts/export_snapshot.py --out "$RUNNER_TEMP/hub_snapshot.json"
+
+      - name: Publish to hub-data branch
+        run: |
+          WORK="$RUNNER_TEMP/hub-data"
+          git init -q -b hub-data "$WORK"
+          cp "$RUNNER_TEMP/hub_snapshot.json" "$WORK/hub_snapshot.json"
+          cd "$WORK"
+          git add hub_snapshot.json
+          git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "hub: skor anlik goruntusu $(date +'%Y-%m-%d %H:%M TRT')"
+          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:hub-data
+          echo "hub_snapshot.json hub-data dalina yazildi."
