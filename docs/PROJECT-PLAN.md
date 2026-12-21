@@ -323,7 +323,7 @@ Her faz bittiğinde `[x] <tarih> — kanıt: <test adları>` olarak işaretlenir
 - **Bölünme (2026-12-08):** 8a = altyapı + ön rapor + arşiv şema v4 (tam model çıktısı her akşam kaydına yazılır), tamamlandı. 8b = yeterli veri biriktiğinde sadeleştirme önerisi ve kullanıcı onayı; giriş ölçütü `docs/CALIBRATION-PRELIM.md` içinde. Olsa iyi olur (8b): IC için blok bootstrap güven aralığı; işaretli sayısal overlay etiketlerinin ayıklanması.
 
 ### Ek — Kontrol Merkezi skor anlık görüntüsü (2026-12-21, kullanıcı onaylı)
-- **Teslim:** `scripts/export_snapshot.py` + `.github/workflows/hub-snapshot.yml` (saatlik, `7 * * * *`). Karar kartı ve Global Risk On/Off değerleri, uygulamayla aynı yoldan (`load_terminal_data` → `build_analytics_payload`) hesaplanıp yalnızca `hub-data` dalındaki `hub_snapshot.json`'a yazılır. AI, Telegram ve ana dala commit yok; karar mantığına dokunulmaz.
+- **Teslim:** `scripts/export_snapshot.py` + `.github/workflows/hub-snapshot.yml` (20 dakikada bir, `7,27,47 * * * *`; GitHub atlamalarına karşı en az saatlik hedef — 2026-12-21 kullanıcı onaylı). Karar kartı ve Global Risk On/Off değerleri, uygulamayla aynı yoldan (`load_terminal_data` → `build_analytics_payload`) hesaplanıp yalnızca `hub-data` dalındaki `hub_snapshot.json`'a yazılır. AI, Telegram ve ana dala commit yok; karar mantığına dokunulmaz.
 - **Okuyan:** Kontrol Merkezi (Vercel `sa-finance-hub`).
 - [x] 2026-12-21 — kanıt: `tests/test_export_snapshot.py` (karar kartı metinleriyle birebir eşleşme, eksik faktör/Risk On/Off `None`, atomik yazma); `tests/test_decision_freeze.py` yeşil.
 
