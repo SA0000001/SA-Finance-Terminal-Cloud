@@ -5,8 +5,12 @@ gösterdiği değerleri tek bir JSON dosyasına yazar. Kendi hesabı yoktur: uyg
 (`load_terminal_data` → `build_analytics_payload`) gelen payload'u ve karar kartının metin
 eşlemelerini (`ui.overview`) kullanır. AI çağrısı ve bildirim yoktur.
 
+Şema v2 (``--full-out``): SA Finance uygulamasının Terminal, Macro, Sinyaller ve Atlas sekmeleri için
+uygulamanın kendi çıktıları (data, brief, analytics, alerts, health_summary, rejim geçmişi) olduğu gibi,
+JSON'a uygun biçimde ayrı bir dosyaya yazılır. Yeni hesap yoktur; v1 dosyası değişmez.
+
 Kullanım:
-    python scripts/export_snapshot.py --out hub_snapshot.json
+    python scripts/export_snapshot.py --out hub_snapshot.json [--full-out terminal_snapshot.json]
 """
 
 from __future__ import annotations
@@ -14,9 +18,10 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import os
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -36,6 +41,7 @@ from ui.overview import (  # noqa: E402
 )
 
 SCHEMA_VERSION = 1
+FULL_SCHEMA_VERSION = 2
 IST = ZoneInfo("Europe/Istanbul")
 LOGGER = logging.getLogger("sa_finance_terminal.export_snapshot")
 
@@ -144,16 +150,77 @@ def build_snapshot(analytics: dict, generated_at: str) -> dict:
     }
 
 
+def jsonable(value):
+    """JSON'a uygun kopya. NaN/sonsuz eksik sayılır (None, P1); tarih ISO metin; demet liste; numpy sayısı Python sayısı."""
+    if isinstance(value, dict):
+        return {str(k): jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [jsonable(v) for v in value]
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if hasattr(value, "item") and not isinstance(value, (int, float)):
+        try:
+            value = value.item()
+        except (TypeError, ValueError):
+            return str(value)
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, int):
+        return value
+    return str(value)
+
+
+def build_full_snapshot(
+    data: dict,
+    generated_at: str,
+    *,
+    regime_history: list | None = None,
+    thresholds: dict | None = None,
+) -> dict:
+    """Uygulamanın ana akışıyla (app.py MAIN) aynı çağrılar; çıktılar olduğu gibi taşınır."""
+    from domain.analytics import build_alerts, build_analytics_payload, build_daily_summary_markdown
+    from domain.market_brief import build_market_brief
+    from services.health import build_health_summary, data_freshness, merge_source_health
+    from services.preferences import load_preferences
+    from services.reports import load_regime_history
+
+    data = dict(data)
+    health = merge_source_health(None, data.pop("_health", {}))
+    data["_health"] = health
+    if thresholds is None:
+        thresholds = load_preferences().get("thresholds", {})
+    health_summary = build_health_summary(data.get("_health", {}))
+    brief = build_market_brief(data)
+    analytics = build_analytics_payload(data)
+    alerts = build_alerts(data, thresholds)
+    history = load_regime_history() if regime_history is None else regime_history
+    return {
+        "schema": FULL_SCHEMA_VERSION,
+        "generated_at": generated_at,
+        "last_updated": data_freshness(health)["updated"],
+        "data": jsonable(data),
+        "brief": jsonable(brief),
+        "analytics": jsonable(analytics),
+        "alerts": jsonable(alerts),
+        "health_summary": jsonable(health_summary),
+        "regime_history": jsonable(history),
+        "downloads": {"summary_md": build_daily_summary_markdown(data, brief, analytics, alerts, health_summary)},
+    }
+
+
 def write_snapshot(snapshot: dict, target: Path) -> None:
     target = Path(target)
     tmp = target.with_suffix(target.suffix + ".tmp")
-    tmp.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    tmp.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2, default=str, allow_nan=False), encoding="utf-8")
     os.replace(tmp, target)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="hub_snapshot.json")
+    parser.add_argument("--full-out", default=None, help="Şema v2 dosyası (Terminal sekmeleri)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
 
@@ -161,8 +228,18 @@ def main(argv: list[str] | None = None) -> int:
     from services.market_data import load_terminal_data
 
     data = load_terminal_data(os.getenv("FRED_API_KEY", ""))
+    generated_at = datetime.now(IST).isoformat(timespec="seconds")
+    if args.full_out:
+        # v2 önce: v1 için payload aşağıda ayrıca hesaplanır, böylece v1 bugünküyle aynı yoldan üretilir.
+        # v2'deki bir hata Kontrol Merkezi'nin v1 dosyasını engellememeli; hata loglanır (P12), v1 yine yazılır.
+        try:
+            full = build_full_snapshot(dict(data), generated_at)
+            write_snapshot(full, Path(args.full_out))
+            LOGGER.info("Tam anlık görüntü yazıldı: %s", args.full_out)
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("Tam anlık görüntü (v2) yazılamadı; v1 devam ediyor")
     analytics = build_analytics_payload(data)
-    snapshot = build_snapshot(analytics, datetime.now(IST).isoformat(timespec="seconds"))
+    snapshot = build_snapshot(analytics, generated_at)
     write_snapshot(snapshot, Path(args.out))
     LOGGER.info(
         "Anlık görüntü yazıldı: %s · karar %s · rejim %s · risk %s",

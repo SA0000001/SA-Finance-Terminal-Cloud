@@ -3,7 +3,8 @@ name: Hub Skor Anlik Goruntusu
 # Kontrol Merkezi (sa-finance-hub) için skor anlık görüntüsü. 20 dakikada bir denenir:
 # GitHub zamanlanmış işleri yoğunlukta atlayabildiği için en az saatte bir güncelleme hedeflenir.
 # Terminal sekmesindeki karar kartı ve Macro sekmesindeki Global Risk On/Off değerlerini
-# uygulamayla aynı yoldan hesaplayıp yalnızca hub_snapshot.json'u "hub-data" dalına yazar.
+# uygulamayla aynı yoldan hesaplayıp hub_snapshot.json'u "hub-data" dalına yazar. Aynı çalışma, SA Finance
+# uygulamasının Terminal sekmeleri için uygulamanın kendi çıktılarını terminal_snapshot.json'a (şema v2) yazar.
 # AI çağrısı, Telegram ve ana dala commit yoktur; Streamlit Cloud yeniden başlamaz.
 
 on:
@@ -43,16 +44,19 @@ jobs:
           pip install -r requirements.txt
 
       - name: Build snapshot
-        run: python scripts/export_snapshot.py --out "$RUNNER_TEMP/hub_snapshot.json"
+        run: python scripts/export_snapshot.py --out "$RUNNER_TEMP/hub_snapshot.json" --full-out "$RUNNER_TEMP/terminal_snapshot.json"
 
       - name: Publish to hub-data branch
         run: |
           WORK="$RUNNER_TEMP/hub-data"
           git init -q -b hub-data "$WORK"
           cp "$RUNNER_TEMP/hub_snapshot.json" "$WORK/hub_snapshot.json"
+          # v2 dosyası yazılamadıysa (hata logda) yalnızca v1 yayımlanır.
+          if [ -f "$RUNNER_TEMP/terminal_snapshot.json" ]; then cp "$RUNNER_TEMP/terminal_snapshot.json" "$WORK/"; fi
           cd "$WORK"
           git add hub_snapshot.json
+          if [ -f terminal_snapshot.json ]; then git add terminal_snapshot.json; fi
           git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" \
             commit -q -m "hub: skor anlik goruntusu $(date +'%Y-%m-%d %H:%M TRT')"
           git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:hub-data
-          echo "hub_snapshot.json hub-data dalina yazildi."
+          echo "hub_snapshot.json ve terminal_snapshot.json hub-data dalina yazildi."

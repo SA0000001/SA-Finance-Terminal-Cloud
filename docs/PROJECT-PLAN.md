@@ -357,3 +357,10 @@ Her faz bittiğinde `[x] <tarih> — kanıt: <test adları>` olarak işaretlenir
 - Uygulama: `streamlit run app.py`
 - Bülten (yerel): `python notify.py`
 - Ortam değişkenleri (adlar): `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`, `FRED_API_KEY`, `JINA_API_KEY` (isteğe bağlı), `CRYPTOCOMPARE_API_KEY` (isteğe bağlı), `REPORT_DEPTH`, `APP_PASSWORD` (yeni; Streamlit secrets), `BULLETIN_SLOT` (yeni; workflow tarafından)
+
+### Şema v2 — SA Finance uygulamasının Terminal sekmeleri (21 Aralık 2026, Serhat onayıyla)
+Aynı iş akışı `terminal_snapshot.json`'u (şema v2) da `hub-data` dalına yazar: uygulamanın ana akışındaki çağrıların
+(`load_terminal_data` → `build_market_brief`, `build_analytics_payload`, `build_alerts`, `build_health_summary`,
+`load_regime_history`, `build_daily_summary_markdown`) çıktıları olduğu gibi, JSON'a uygun biçimde (NaN/sonsuz → `null`).
+Yeni hesap yok; karar mantığı ve `test_decision_freeze` aynı. v2 yazılamazsa hata loglanır ve v1 yine yayımlanır.
+Kanıt: `tests/test_export_snapshot.py`.

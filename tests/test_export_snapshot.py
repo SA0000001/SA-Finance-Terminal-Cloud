@@ -95,3 +95,75 @@ def test_snapshot_is_json_serializable_and_written_atomically(tmp_path):
     write_snapshot(snap, target)
     assert json.loads(target.read_text("utf-8")) == snap
     assert not list(tmp_path.glob("*.tmp"))
+
+
+# ── Şema v2: SA Finance uygulamasının Terminal sekmeleri (ayrı dosya: terminal_snapshot.json) ──
+
+from scripts.export_snapshot import FULL_SCHEMA_VERSION, build_full_snapshot, jsonable  # noqa: E402
+
+
+def _full(name: str = "selective_mixed") -> tuple[dict, dict]:
+    data = json.loads(json.dumps(INPUTS[name]))
+    data["_health"] = {
+        "Binance": {"source": "Binance", "ok": True, "fetched_at": GENERATED_AT, "last_success_at": GENERATED_AT}
+    }
+    return data, build_full_snapshot(data, GENERATED_AT, regime_history=[("2026-12-03", 61), ("2026-12-04", None)])
+
+
+def test_full_snapshot_carries_engine_outputs_unchanged():
+    from domain.analytics import build_alerts
+    from domain.market_brief import build_market_brief
+    from services.health import build_health_summary, merge_source_health
+    from services.preferences import load_preferences
+
+    data, snap = _full()
+    assert snap["schema"] == FULL_SCHEMA_VERSION == 2
+    assert snap["generated_at"] == GENERATED_AT
+    # Uygulamada sekmeler, analytics'in eklediği alanlarla (ETF_FLOW_AGE_DAYS vb.) aynı data'yı görür.
+    for key, value in data.items():
+        if key != "_health":
+            assert snap["data"][key] == jsonable(value), key
+    assert "ETF_FLOW_AGE_DAYS" in snap["data"]
+    assert snap["data"]["_health"]["Binance"]["ok"] is True
+    assert snap["analytics"] == jsonable(build_analytics_payload(json.loads(json.dumps(INPUTS["selective_mixed"]))))
+    assert snap["brief"] == jsonable(build_market_brief(data))
+    assert snap["alerts"] == jsonable(build_alerts(data, load_preferences().get("thresholds", {})))
+    assert snap["health_summary"] == jsonable(build_health_summary(merge_source_health(None, data["_health"])))
+    assert snap["regime_history"] == [["2026-12-03", 61], ["2026-12-04", None]]
+    assert snap["downloads"]["summary_md"].strip()
+    assert snap["last_updated"]
+
+
+def test_full_snapshot_is_strict_json():
+    _, snap = _full()
+    text = json.dumps(snap, allow_nan=False, ensure_ascii=False)
+    assert json.loads(text) == snap
+
+
+def test_jsonable_missing_stays_missing():
+    import math
+
+    out = jsonable({"a": math.nan, "b": float("inf"), "c": (1, None), "d": datetime(2026, 12, 4, tzinfo=timezone.utc)})
+    assert out == {"a": None, "b": None, "c": [1, None], "d": "2026-12-04T00:00:00+00:00"}
+
+
+def test_hub_snapshot_v1_unchanged_by_v2():
+    """Kontrol Merkezi'nin okuduğu v1 dosyası aynen kalır."""
+    analytics = _payload("selective_mixed")
+    assert build_snapshot(analytics, GENERATED_AT)["schema"] == SCHEMA_VERSION == 1
+
+
+def test_v2_failure_does_not_block_v1(monkeypatch, tmp_path):
+    import scripts.export_snapshot as mod
+    import services.market_data as md
+
+    monkeypatch.setattr(md, "load_terminal_data", lambda key="": json.loads(json.dumps(INPUTS["selective_mixed"])))
+
+    def _boom(*a, **k):
+        raise RuntimeError("v2 bozuk")
+
+    monkeypatch.setattr(mod, "build_full_snapshot", _boom)
+    v1, v2 = tmp_path / "hub.json", tmp_path / "full.json"
+    assert mod.main(["--out", str(v1), "--full-out", str(v2)]) == 0
+    assert json.loads(v1.read_text("utf-8"))["schema"] == 1
+    assert not v2.exists()
