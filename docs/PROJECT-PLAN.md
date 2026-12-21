@@ -364,3 +364,9 @@ Aynı iş akışı `terminal_snapshot.json`'u (şema v2) da `hub-data` dalına y
 `load_regime_history`, `build_daily_summary_markdown`) çıktıları olduğu gibi, JSON'a uygun biçimde (NaN/sonsuz → `null`).
 Yeni hesap yok; karar mantığı ve `test_decision_freeze` aynı. v2 yazılamazsa hata loglanır ve v1 yine yayımlanır.
 Kanıt: `tests/test_export_snapshot.py`.
+
+### On-chain anlık görüntüsü (21 Aralık 2026, Serhat onayıyla)
+Aynı iş akışı `onchain_snapshot.json`'u da yazar: On-Chain sekmesinin kendi yükleme ve hesap yolu
+(`ui.onchain_tab._load_and_compute`) çıktısı — `OnchainAnalytics`, kaynak durumları, stablecoin son piyasa değeri ve
+grafik penceresindeki (2025-01-01 sonrası) grafik kolonları. Yeni hesap yok. Yazılamazsa hata loglanır, diğer dosyalar
+yayımlanır. Kanıt: `tests/test_export_snapshot.py`.

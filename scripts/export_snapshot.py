@@ -42,6 +42,7 @@ from ui.overview import (  # noqa: E402
 
 SCHEMA_VERSION = 1
 FULL_SCHEMA_VERSION = 2
+ONCHAIN_SCHEMA_VERSION = 1
 IST = ZoneInfo("Europe/Istanbul")
 LOGGER = logging.getLogger("sa_finance_terminal.export_snapshot")
 
@@ -210,6 +211,65 @@ def build_full_snapshot(
     }
 
 
+def load_onchain():
+    """On-Chain sekmesinin kendi yükleme ve hesap yolu (ui.onchain_tab._load_and_compute)."""
+    from ui.onchain_tab import _load_and_compute
+
+    return _load_and_compute(force_refresh=False)
+
+
+def _result_meta(result) -> dict:
+    cap_last = None
+    df = getattr(result, "df", None)
+    if df is not None and not df.empty and "CapMrktCurUSD" in df.columns:
+        import pandas as pd
+
+        series = pd.to_numeric(df["CapMrktCurUSD"], errors="coerce").dropna()
+        if not series.empty:
+            cap_last = float(series.iloc[-1])
+    return jsonable(
+        {
+            "source_status": result.source_status,
+            "missing_columns": list(result.missing_columns or []),
+            "latest_date": result.latest_date,
+            "fetched_at": result.fetched_at,
+            "warnings": list(result.warnings or []),
+            "data_age_days": result.data_age_days,
+            "stale": bool(getattr(result, "stale", False)),
+            "cap_last": cap_last,
+        }
+    )
+
+
+def build_onchain_snapshot(oc, btc_r, usdt_r, usdc_r, df_computed, generated_at: str) -> dict:
+    """On-Chain sekmesi ve Atlas'taki on-chain bölümü için: analiz sonucu, kaynak durumu ve grafik serileri.
+
+    Grafik serileri uygulamanın grafik penceresiyle (_CHART_START sonrası, yalnızca grafik kolonları) aynıdır.
+    """
+    from dataclasses import asdict
+
+    import pandas as pd
+
+    from ui.onchain_tab import _CHART_START, _COL_LABELS
+
+    charts: dict = {"time": []}
+    if df_computed is not None and not df_computed.empty and "time" in df_computed.columns:
+        cols = [c for c in _COL_LABELS if c in df_computed.columns]
+        frame = df_computed[["time"] + cols].copy()
+        frame["time"] = pd.to_datetime(frame["time"], errors="coerce")
+        frame = frame[frame["time"] >= _CHART_START].dropna(subset=["time"]).sort_values("time")
+        charts["time"] = [t.strftime("%Y-%m-%d") for t in frame["time"]]
+        for col in cols:
+            charts[col] = jsonable([None if pd.isna(v) else v for v in pd.to_numeric(frame[col], errors="coerce")])
+    return {
+        "schema": ONCHAIN_SCHEMA_VERSION,
+        "generated_at": generated_at,
+        "oc": jsonable(asdict(oc)),
+        "results": {"btc": _result_meta(btc_r), "usdt": _result_meta(usdt_r), "usdc": _result_meta(usdc_r)},
+        "charts": charts,
+    }
+
+
 def write_snapshot(snapshot: dict, target: Path) -> None:
     target = Path(target)
     tmp = target.with_suffix(target.suffix + ".tmp")
@@ -221,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="hub_snapshot.json")
     parser.add_argument("--full-out", default=None, help="Şema v2 dosyası (Terminal sekmeleri)")
+    parser.add_argument("--onchain-out", default=None, help="On-chain dosyası (On-Chain sekmesi)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
 
@@ -238,6 +299,16 @@ def main(argv: list[str] | None = None) -> int:
             LOGGER.info("Tam anlık görüntü yazıldı: %s", args.full_out)
         except Exception:  # noqa: BLE001
             LOGGER.exception("Tam anlık görüntü (v2) yazılamadı; v1 devam ediyor")
+    if args.onchain_out:
+        # On-chain hatası diğer dosyaları engellemez; hata loglanır (P12).
+        try:
+            oc, btc_r, usdt_r, usdc_r, df_computed = load_onchain()
+            write_snapshot(
+                build_onchain_snapshot(oc, btc_r, usdt_r, usdc_r, df_computed, generated_at), Path(args.onchain_out)
+            )
+            LOGGER.info("On-chain anlık görüntü yazıldı: %s", args.onchain_out)
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("On-chain anlık görüntü yazılamadı; diğerleri devam ediyor")
     analytics = build_analytics_payload(data)
     snapshot = build_snapshot(analytics, generated_at)
     write_snapshot(snapshot, Path(args.out))

@@ -167,3 +167,78 @@ def test_v2_failure_does_not_block_v1(monkeypatch, tmp_path):
     assert mod.main(["--out", str(v1), "--full-out", str(v2)]) == 0
     assert json.loads(v1.read_text("utf-8"))["schema"] == 1
     assert not v2.exists()
+
+
+# ── On-chain anlık görüntüsü (onchain_snapshot.json) ──
+
+import pandas as pd  # noqa: E402
+
+from domain.onchain_analytics import OnchainAnalytics  # noqa: E402
+from scripts.export_snapshot import ONCHAIN_SCHEMA_VERSION, build_onchain_snapshot  # noqa: E402
+from services.onchain_data import OnchainDataResult  # noqa: E402
+
+
+def _oc_inputs():
+    oc = OnchainAnalytics(
+        latest={"PriceUSD": 90000.5, "CapMVRVCur": 1.8, "NUPL_Est": float("nan")},
+        trends={"CapMVRVCur": "up"},
+        score=57,
+        regime="NEUTRAL",
+        positive_drivers=["MVRV makul"],
+        negative_drivers=[],
+        neutral_drivers=["Puell nötr"],
+        warnings=[],
+        derived_columns=["NUPL_Est"],
+        coverage_pct=91.7,
+        as_of_date="2026-12-20",
+    )
+    times = pd.to_datetime(["2024-12-30", "2025-01-01", "2025-01-02"])
+    df = pd.DataFrame(
+        {"time": times, "PriceUSD": [1.0, 2.0, 3.0], "CapMVRVCur": [1.1, float("inf"), 1.3], "Other": [0, 0, 0]}
+    )
+    usdt = OnchainDataResult(
+        df=pd.DataFrame({"CapMrktCurUSD": [1.0, 2.5, None]}),
+        source_status="live",
+        missing_columns=[],
+        latest_date="2026-12-20",
+        fetched_at="2026-12-21 10:00",
+        data_age_days=1,
+    )
+    empty = OnchainDataResult(
+        df=pd.DataFrame(), source_status="unavailable", missing_columns=["X"], latest_date=None, fetched_at=None
+    )
+    return oc, usdt, empty, df
+
+
+def test_onchain_snapshot_carries_outputs_and_chart_window():
+    oc, usdt, empty, df = _oc_inputs()
+    snap = build_onchain_snapshot(oc, usdt, usdt, empty, df, GENERATED_AT)
+    assert snap["schema"] == ONCHAIN_SCHEMA_VERSION == 1
+    assert snap["oc"]["score"] == 57 and snap["oc"]["latest"]["NUPL_Est"] is None
+    assert snap["oc"]["coverage_pct"] == 91.7
+    # Grafik penceresi uygulamadaki gibi 2025-01-01'den başlar; yalnızca grafik kolonları; sonsuz → None.
+    assert snap["charts"]["time"] == ["2025-01-01", "2025-01-02"]
+    assert snap["charts"]["PriceUSD"] == [2.0, 3.0]
+    assert snap["charts"]["CapMVRVCur"] == [None, 1.3]
+    assert "Other" not in snap["charts"]
+    # Kaynak bilgisi; stablecoin paneli için son piyasa değeri (uygulamadaki gibi son geçerli değer).
+    assert snap["results"]["usdt"]["cap_last"] == 2.5
+    assert snap["results"]["usdc"]["source_status"] == "unavailable"
+    assert snap["results"]["usdc"]["cap_last"] is None
+    assert snap["results"]["usdc"]["missing_columns"] == ["X"]
+    json.dumps(snap, allow_nan=False)
+
+
+def test_onchain_failure_does_not_block_others(monkeypatch, tmp_path):
+    import scripts.export_snapshot as mod
+    import services.market_data as md
+
+    monkeypatch.setattr(md, "load_terminal_data", lambda key="": json.loads(json.dumps(INPUTS["selective_mixed"])))
+
+    def _boom(*a, **k):
+        raise RuntimeError("coin metrics yok")
+
+    monkeypatch.setattr(mod, "load_onchain", _boom)
+    v1, oc = tmp_path / "hub.json", tmp_path / "oc.json"
+    assert mod.main(["--out", str(v1), "--onchain-out", str(oc)]) == 0
+    assert v1.exists() and not oc.exists()
