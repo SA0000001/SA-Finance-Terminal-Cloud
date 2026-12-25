@@ -1,6 +1,8 @@
 # SA-Finance-Terminal
 
 Kripto ve makro piyasa terminali (Streamlit) ile günde iki kez Telegram'a giden AI bülteni (GitHub Actions, `notify.py`).
+> Not (Aralık 2026): AI bülteni şu an duraklatılmış durumda; aşağıdaki bülten bilgileri yeniden açıldığında geçerlidir.
+
 Plan ve faz durumu: [docs/PROJECT-PLAN.md](docs/PROJECT-PLAN.md) · Kalıcı kurallar: [AGENTS.md](AGENTS.md).
 
 Skorlar kalibre edilmemiş sezgisel göstergelerdir; yatırım tavsiyesi değildir.

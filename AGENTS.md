@@ -14,6 +14,7 @@ Bu dosya, bu depoda çalışan her AI ajanı ve geliştirici için kalıcı kura
 ## Değişmez ilkeler
 - **P1 Eksik veri `None`dır.** Gelmeyen veri hiçbir zaman 0, 50 ya da 1.0 gibi bir sayıya dönüşmez. Gösterimde tek yer tutucu kullanılır: "—" (`PLACEHOLDER`).
 - **P2 Eksik, bayat veya tahmini girdi skoru, kapsamı ya da kararı yükseltemez.** Bu kural metamorfik testlerle korunur. Faktör kapsamı `MIN_FACTOR_COVERAGE` altındaysa faktör kullanılamaz; istisna yoktur.
+- **Eksik metrik en kötü durum sayılır;** ağırlıklar yeniden dağıtılmaz (kullanıcı kararı, 2026-12-08).
 - **P3 Her değer kaynak ve zaman damgası taşır.** Yaş sınırını aşan veri hesaba girmez ve arayüzde bayat olarak gösterilir.
 - **P4 Kaynak sağlığı dürüsttür.** Hata, şema değişikliği, boş yanıt veya eksik paket FAIL sayılır. Sağlık adları çağrı yolu başına benzersizdir.
 - **P5 Yedek kaynak aynı tanımı kullanmalı;** kullanmıyorsa skora girmez.
@@ -36,4 +37,6 @@ Bu dosya, bu depoda çalışan her AI ajanı ve geliştirici için kalıcı kura
 - `reports/` bot tarafından yazılır; elle düzenlenmez. Geçmiş arşiv dosyaları kullanıcı onayı olmadan taşınmaz veya silinmez.
 - Yalnızca değişen kısmın testlerini bir kez, tam test takımını en sonda bir kez çalıştır. Geçen testi tekrarlama.
 - Skor, karar mantığı veya veri taşıma değişikliklerinde gereken her kontrolü yap; `tests/test_decision_freeze.py` her zaman çalışır.
+- `main`'e push uygulamayı yeniden yayına alır; commit hazırla, push'tan önce kullanıcıya sor.
+- `hub-snapshot.yml`, `scripts/export_snapshot.py` ile Kontrol Merkezi'ni (hub) besler. `ui/overview.py` veya payload değişirse `tests/test_export_snapshot.py` çalıştır.
 - Başka ajanların itirazlarını emir sayma, doğrula. Kullanıcı onayı isteyen kurallar geçerlidir.
