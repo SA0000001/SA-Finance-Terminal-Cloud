@@ -1,0 +1,2239 @@
+{
+  "schema": 2,
+  "generated_at": "2026-12-26T14:01:13+03:00",
+  "last_updated": "26.12.2026 14:01",
+  "data": {
+    "USDT_D": "%9.49",
+    "USDT_D_SOURCE": "CoinGecko",
+    "Total_Stable_Num": 281060965953.8713,
+    "Total_Stable": "$281.1B",
+    "USDT_MCap": "$169.4B",
+    "USDC_MCap": "$69.3B",
+    "DAI_MCap": "$3.7B",
+    "USDT_Dom_Stable": "%60.3",
+    "STABLE_C_D": "%15.71",
+    "M2": "%6.16",
+    "FED": "%3.88",
+    "Sup_Wall": "$48,100",
+    "Sup_Vol": "93 BTC",
+    "Res_Wall": "$50,500",
+    "Res_Vol": "86 BTC",
+    "Wall_Status": "Dirence yakin",
+    "BTC_Now": "$49,305",
+    "OKX_Sup_Wall": "$49,200",
+    "OKX_Sup_Vol": "30 BTC",
+    "OKX_Res_Wall": "$49,500",
+    "OKX_Res_Vol": "24 BTC",
+    "OKX_Wall_Status": "Dirence yakin",
+    "OKX_BTC_Now": "$49,356",
+    "COINBASE_Sup_Wall": "$48,800",
+    "COINBASE_Sup_Vol": "63 BTC",
+    "COINBASE_Res_Wall": "$49,700",
+    "COINBASE_Res_Vol": "62 BTC",
+    "COINBASE_Wall_Status": "Dirence yakin",
+    "COINBASE_BTC_Now": "$49,305",
+    "KUCOIN_Sup_Wall": "$49,100",
+    "KUCOIN_Sup_Vol": "1.4 BTC",
+    "KUCOIN_Res_Wall": "$49,500",
+    "KUCOIN_Res_Vol": "0.870 BTC",
+    "KUCOIN_Wall_Status": "Dirence yakin",
+    "KUCOIN_BTC_Now": "$49,314",
+    "GATE_Sup_Wall": "$49,000",
+    "GATE_Sup_Vol": "1.5 BTC",
+    "GATE_Res_Wall": "$49,700",
+    "GATE_Res_Vol": "42 BTC",
+    "GATE_Wall_Status": "Destege yakin",
+    "GATE_BTC_Now": "$49,343",
+    "ORDERBOOK_SIGNAL": "Ortak direnc guclu",
+    "ORDERBOOK_SIGNAL_DETAIL": "Kraken $50,500 | OKX $49,500 | KuCoin $49,500 | Coinbase $49,700",
+    "ORDERBOOK_SIGNAL_BADGE": "RESISTANCE",
+    "ORDERBOOK_SIGNAL_CLASS": "signal-short",
+    "ORDERBOOK_SOURCES": "Kraken · OKX · KuCoin · Gate.io · Coinbase",
+    "ETF_FLOW_IBIT": "+135.7M $",
+    "ETF_FLOW_FBTC": "+140.8M $",
+    "ETF_FLOW_BITB": "+5.2M $",
+    "ETF_FLOW_ARKB": "0.0M $",
+    "ETF_FLOW_BTCO": "0.0M $",
+    "ETF_FLOW_EZBC": "0.0M $",
+    "ETF_FLOW_BRRR": "0.0M $",
+    "ETF_FLOW_HODL": "0.0M $",
+    "ETF_FLOW_BTCW": "0.0M $",
+    "ETF_FLOW_MSBT": "0.0M $",
+    "ETF_FLOW_GBTC": "0.0M $",
+    "ETF_FLOW_BTC": "0.0M $",
+    "ETF_FLOW_TOTAL": "+281.7M $",
+    "ETF_FLOW_DATE": "24 Dec 2026",
+    "ETF_FLOW_SOURCE": "Farside",
+    "BTC_P": "$49,377",
+    "BTC_C": "-1.93%",
+    "BTC_7D": "4.59%",
+    "Vol_24h": "$10,700,911,714",
+    "BTC_MCap": "$994B",
+    "Total_MCap_Num": 1882684859547,
+    "Dom": "%55.26",
+    "Total_MCap": "$1.88T",
+    "Total_Vol": "$48.9B",
+    "XRP_P": "$0.81",
+    "XRP_C": "-2.79%",
+    "XRP_7D": "0.93%",
+    "BNB_P": "$465.72",
+    "BNB_C": "-1.18%",
+    "BNB_7D": "2.28%",
+    "SOL_P": "$60.17",
+    "SOL_C": "-3.52%",
+    "SOL_7D": "-0.50%",
+    "ETH_P": "$1,576.04",
+    "ETH_C": "-1.98%",
+    "ETH_7D": "0.69%",
+    "ADA_P": "$0.13",
+    "ADA_C": "-3.97%",
+    "ADA_7D": "-5.80%",
+    "DOT_P": "$0.54",
+    "DOT_C": "-6.72%",
+    "DOT_7D": "-9.43%",
+    "LINK_P": "$7.83",
+    "LINK_C": "-2.27%",
+    "LINK_7D": "-1.89%",
+    "SP500": "7,430.93",
+    "SP500_C": "0.71%",
+    "NASDAQ": "28,003.51",
+    "NASDAQ_C": "0.50%",
+    "COPPER": "$5.45",
+    "COPPER_C": "0.81%",
+    "SILVER": "$42.42",
+    "SILVER_C": "2.32%",
+    "AVAX_P": "$5.73",
+    "AVAX_C": "-4.75%",
+    "AVAX_7D": "-6.86%",
+    "BITB_P": "$26.92",
+    "BITB_C": "5.28%",
+    "BITB_Vol": "3,099,600",
+    "QQQ": "$680.84",
+    "QQQ_C": "0.53%",
+    "XLK": "$167.56",
+    "XLK_C": "0.45%",
+    "ARKB_P": "$16.44",
+    "ARKB_C": "5.18%",
+    "ARKB_Vol": "994,361",
+    "SPY": "$740.23",
+    "SPY_C": "0.79%",
+    "IBIT_P": "$28.10",
+    "IBIT_C": "5.36%",
+    "IBIT_Vol": "66,728,100",
+    "FBTC_P": "$43.12",
+    "FBTC_C": "5.15%",
+    "FBTC_Vol": "7,172,900",
+    "HSI": "22,697.41",
+    "HSI_C": "0.46%",
+    "USDCHF": "0.8621",
+    "USDCHF_C": "-0.35%",
+    "DAX": "26,305.62",
+    "DAX_C": "1.41%",
+    "NATGAS": "$3.44",
+    "NATGAS_C": "-2.79%",
+    "Corr_SP500": 0.41,
+    "Corr_Gold": -0.15,
+    "RSP": "$217.85",
+    "RSP_C": "0.83%",
+    "IWM": "$268.07",
+    "IWM_C": "0.49%",
+    "XLI": "$169.66",
+    "XLI_C": "0.65%",
+    "XLF": "$56.10",
+    "XLF_C": "1.04%",
+    "DXY": "106.1230",
+    "DXY_C": "-0.22%",
+    "GOLD": "$3,646.70",
+    "GOLD_C": "0.78%",
+    "OIL": "$80.93",
+    "OIL_C": "-0.44%",
+    "NIKKEI": "60,245.04",
+    "NIKKEI_C": "-0.61%",
+    "EURUSD": "1.0709",
+    "EURUSD_C": "0.35%",
+    "GBPUSD": "1.2798",
+    "GBPUSD_C": "0.35%",
+    "SHCOMP": "3,557.74",
+    "SHCOMP_C": "-0.73%",
+    "USDJPY": "161.9110",
+    "USDJPY_C": "0.07%",
+    "XLY": "$119.01",
+    "XLY_C": "0.52%",
+    "WHEAT": "$550.25",
+    "WHEAT_C": "-0.54%",
+    "XLE": "$62.08",
+    "XLE_C": "0.88%",
+    "US10Y": "5.0280",
+    "US10Y_C": "0.20%",
+    "AUDUSD": "0.6517",
+    "AUDUSD_C": "0.18%",
+    "BIST100": "11,073.51",
+    "BIST100_C": "-0.19%",
+    "USDTRY": "51.5971",
+    "USDTRY_C": "0.25%",
+    "FTSE": "10,938.00",
+    "FTSE_C": "0.28%",
+    "VIX": "14.82",
+    "VIX_C": "-5.48%",
+    "DOW": "50,539.15",
+    "DOW_C": "0.86%",
+    "ETH_Dom": "%10.75",
+    "ECONOMIC_CALENDAR": [],
+    "ECONOMIC_CALENDAR_SOURCE": "FairEconomy",
+    "STOCK_FNG_NUM": 54,
+    "STOCK_FNG": "54 (Neutral)",
+    "STOCK_FNG_LABEL": "Neutral",
+    "STOCK_FNG_VIX": null,
+    "STOCK_FNG_MOM": null,
+    "STOCK_FNG_BRD": null,
+    "STOCK_FNG_SOURCE": "CNN",
+    "FNG": "15 (Extreme Fear)",
+    "FNG_PREV": "15 (Extreme Fear)",
+    "FNG_NUM": 15,
+    "NEWS": [
+      {
+        "title": "Lido operator Launchnodes to exit Ethereum validators following security breach",
+        "url": "https://cointelegraph.com/news/lido-operator-launchnodes-exit-ethereum-validators-security-breach?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+        "source": "Cointelegraph",
+        "time": "Fri, 25 Dec 2026"
+      },
+      {
+        "title": "Bitcoin went mainstream, but can it stay revolutionary?",
+        "url": "https://cointelegraph.com/magazine/bitcoin-went-mainstream-but-can-it-stay-revolutionary?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+        "source": "Cointelegraph",
+        "time": "Fri, 25 Dec 2026"
+      },
+      {
+        "title": "Bitcoin taps $50K, but Glassnode warns the market bottom may not be in",
+        "url": "https://cointelegraph.com/markets/bitcoin-taps-50k-glassnode-warns-market-bottom-may-not-be-in?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+        "source": "Cointelegraph",
+        "time": "Fri, 25 Dec 2026"
+      },
+      {
+        "title": "Here’s what happened in crypto today",
+        "url": "https://cointelegraph.com/news/what-happened-in-crypto-today?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+        "source": "Cointelegraph",
+        "time": "Fri, 25 Dec 2026"
+      },
+      {
+        "title": "Coinbase confirms exploit on Christmas, says user funds safe",
+        "url": "https://cointelegraph.com/news/coinbase-christmas-day-exploit-user-funds-safe?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+        "source": "Cointelegraph",
+        "time": "Fri, 25 Dec 2026"
+      },
+      {
+        "title": "Bitcoin taps $50K for first time in 2 weeks as Santa rally holds",
+        "url": "https://cointelegraph.com/markets/bitcoin-taps-50k-first-time-two-weeks-btc-price-santa-rally-holds?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+        "source": "Cointelegraph",
+        "time": "Fri, 25 Dec 2026"
+      },
+      {
+        "title": "Bitcoin ETFs draw $282M on Christmas Eve, reversing weekly outflows",
+        "url": "https://cointelegraph.com/news/bitcoin-etfs-281m-christmas-reverse-weekly-losses?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+        "source": "Cointelegraph",
+        "time": "Fri, 25 Dec 2026"
+      },
+      {
+        "title": "6 of the biggest crypto security questions this year",
+        "url": "https://cointelegraph.com/magazine/6-of-the-biggest-crypto-security-questions-this-year?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+        "source": "Cointelegraph",
+        "time": "Fri, 25 Dec 2026"
+      },
+      {
+        "title": "AI advances put banks’ quantum security plans on a 2027 fast track: Danny Ryan",
+        "url": "https://cointelegraph.com/magazine/ai-advances-banks-quantum-security-plans-2027-fast-track-danny-ryan?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+        "source": "Cointelegraph",
+        "time": "Thu, 24 Dec 2026"
+      },
+      {
+        "title": "Butter Network urges users to revoke token approvals as exploit losses top $3 million",
+        "url": "https://cointelegraph.com/news/butter-network-urges-users-to-revoke-token-approvals-as-exploit-losses-top-3-million?utm_source=rss_feed&utm_medium=rss&utm_campaign=rss_partner_inbound",
+        "source": "Cointelegraph",
+        "time": "Thu, 24 Dec 2026"
+      }
+    ],
+    "OI": "34,897.35 BTC",
+    "FR": "%-0.0008",
+    "Taker": "1.211",
+    "LS_Ratio": "1.360",
+    "Long_Pct": "%57.6",
+    "Short_Pct": "%42.4",
+    "LS_Signal": "Long ağırlıklı",
+    "OI_NOTIONAL": "$1.72B",
+    "TOTAL_CAP": "$1.79T",
+    "TOTAL2_CAP": "$800.6B",
+    "TOTAL3_CAP": "$608.2B",
+    "OTHERS_CAP": "$142.0B",
+    "TOTAL_CAP_NUM": 1789459556915.7095,
+    "TOTAL2_CAP_NUM": 800563164265.3624,
+    "TOTAL3_CAP_NUM": 608236537017.1819,
+    "OTHERS_CAP_NUM": 141994685491.70947,
+    "TOTAL_CAP_SOURCE": "CoinGecko fallback",
+    "BTC_DOM_TV": "%55.26",
+    "ETH_DOM_TV": "%10.75",
+    "DOM_SOURCE": "CoinGecko",
+    "LS_SOURCE": "OKX top-trader ratio",
+    "TAKER_FIELD_ORDER": "ts,sell,buy (OKX v5 doc; requires validation)",
+    "STABLE_C_D_SOURCE": "DeFiLlama / CoinGecko fallback TOTAL",
+    "_health": {
+      "TradingView USDT.D": {
+        "source": "TradingView USDT.D",
+        "ok": false,
+        "latency_ms": 101.7,
+        "fetched_at": "2026-12-26T11:01:10.696915+00:00",
+        "last_success_at": null,
+        "error": "Failed after 1 attempt(s): 403 Client Error: Forbidden for url: https://r.jina.ai/http://www.tradingview.com/symbols/USDT.D/?exchange=CRYPTOCAP",
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "CoinGecko Global (usdt)": {
+        "source": "CoinGecko Global (usdt)",
+        "ok": true,
+        "latency_ms": 272.0,
+        "fetched_at": "2026-12-26T11:01:10.968982+00:00",
+        "last_success_at": "2026-12-26T11:01:10.968982+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "DeFiLlama Stablecoins": {
+        "source": "DeFiLlama Stablecoins",
+        "ok": true,
+        "latency_ms": 146.6,
+        "fetched_at": "2026-12-26T11:01:10.741129+00:00",
+        "last_success_at": "2026-12-26T11:01:10.741129+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "FRED M2": {
+        "source": "FRED M2",
+        "ok": true,
+        "latency_ms": 3167.9,
+        "fetched_at": "2026-12-26T11:01:13.768531+00:00",
+        "last_success_at": "2026-12-26T11:01:13.768531+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 21600,
+        "stale": false
+      },
+      "FRED FEDFUNDS": {
+        "source": "FRED FEDFUNDS",
+        "ok": true,
+        "latency_ms": 442.8,
+        "fetched_at": "2026-12-26T11:01:13.768558+00:00",
+        "last_success_at": "2026-12-26T11:01:13.768558+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 21600,
+        "stale": false
+      },
+      "Kraken Order Book": {
+        "source": "Kraken Order Book",
+        "ok": true,
+        "latency_ms": 114.4,
+        "fetched_at": "2026-12-26T11:01:10.712883+00:00",
+        "last_success_at": "2026-12-26T11:01:10.712883+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "OKX Order Book": {
+        "source": "OKX Order Book",
+        "ok": true,
+        "latency_ms": 239.1,
+        "fetched_at": "2026-12-26T11:01:10.837556+00:00",
+        "last_success_at": "2026-12-26T11:01:10.837556+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "Coinbase Order Book": {
+        "source": "Coinbase Order Book",
+        "ok": true,
+        "latency_ms": 260.9,
+        "fetched_at": "2026-12-26T11:01:10.897021+00:00",
+        "last_success_at": "2026-12-26T11:01:10.897021+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "KuCoin Order Book": {
+        "source": "KuCoin Order Book",
+        "ok": true,
+        "latency_ms": 337.8,
+        "fetched_at": "2026-12-26T11:01:10.935906+00:00",
+        "last_success_at": "2026-12-26T11:01:10.935906+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "Gate.io Order Book": {
+        "source": "Gate.io Order Book",
+        "ok": true,
+        "latency_ms": 548.0,
+        "fetched_at": "2026-12-26T11:01:11.147136+00:00",
+        "last_success_at": "2026-12-26T11:01:11.147136+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "Coinpaprika BTC": {
+        "source": "Coinpaprika BTC",
+        "ok": true,
+        "latency_ms": 143.8,
+        "fetched_at": "2026-12-26T11:01:10.751928+00:00",
+        "last_success_at": "2026-12-26T11:01:10.751928+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "Coinpaprika Global": {
+        "source": "Coinpaprika Global",
+        "ok": true,
+        "latency_ms": 145.9,
+        "fetched_at": "2026-12-26T11:01:10.755613+00:00",
+        "last_success_at": "2026-12-26T11:01:10.755613+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "Coinpaprika Altcoins": {
+        "source": "Coinpaprika Altcoins",
+        "ok": true,
+        "latency_ms": 526.5,
+        "fetched_at": "2026-12-26T11:01:11.135935+00:00",
+        "last_success_at": "2026-12-26T11:01:11.135935+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "yFinance ETFs": {
+        "source": "yFinance ETFs",
+        "ok": true,
+        "latency_ms": 1056.0,
+        "fetched_at": "2026-12-26T11:01:11.667024+00:00",
+        "last_success_at": "2026-12-26T11:01:11.667024+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "yFinance Correlation": {
+        "source": "yFinance Correlation",
+        "ok": true,
+        "latency_ms": 1554.7,
+        "fetched_at": "2026-12-26T11:01:12.179030+00:00",
+        "last_success_at": "2026-12-26T11:01:12.179030+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "TradingView Commodities": {
+        "source": "TradingView Commodities",
+        "ok": false,
+        "latency_ms": 1737.3,
+        "fetched_at": "2026-12-26T11:01:12.348763+00:00",
+        "last_success_at": null,
+        "error": "COPPER: COMEX:HG1! için veri alınamadı; SILVER: COMEX:SI1! için veri alınamadı; NATGAS: NYMEX:NG1! için veri alınamadı; GOLD: COMEX:GC1! için veri alınamadı; OIL: NYMEX:CL1! için veri alınamadı",
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "yFinance Commodities (fallback)": {
+        "source": "yFinance Commodities (fallback)",
+        "ok": true,
+        "latency_ms": 886.6,
+        "fetched_at": "2026-12-26T11:01:13.235412+00:00",
+        "last_success_at": "2026-12-26T11:01:13.235412+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "yFinance Breadth Proxies": {
+        "source": "yFinance Breadth Proxies",
+        "ok": true,
+        "latency_ms": 2750.0,
+        "fetched_at": "2026-12-26T11:01:13.361760+00:00",
+        "last_success_at": "2026-12-26T11:01:13.361760+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "Farside ETF Flow": {
+        "source": "Farside ETF Flow",
+        "ok": true,
+        "latency_ms": 1053.7,
+        "fetched_at": "2026-12-26T11:01:13.472844+00:00",
+        "last_success_at": "2026-12-26T11:01:13.472844+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 43200,
+        "stale": false
+      },
+      "TradingView Indices": {
+        "source": "TradingView Indices",
+        "ok": true,
+        "latency_ms": 2863.2,
+        "fetched_at": "2026-12-26T11:01:13.474432+00:00",
+        "last_success_at": "2026-12-26T11:01:13.474432+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "TradingView FX": {
+        "source": "TradingView FX",
+        "ok": true,
+        "latency_ms": 3002.0,
+        "fetched_at": "2026-12-26T11:01:13.613549+00:00",
+        "last_success_at": "2026-12-26T11:01:13.613549+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "yFinance Indices (fallback)": {
+        "source": "yFinance Indices (fallback)",
+        "ok": true,
+        "latency_ms": 230.8,
+        "fetched_at": "2026-12-26T11:01:13.705289+00:00",
+        "last_success_at": "2026-12-26T11:01:13.705289+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "Coinpaprika ETH Dominance": {
+        "source": "Coinpaprika ETH Dominance",
+        "ok": true,
+        "latency_ms": 138.8,
+        "fetched_at": "2026-12-26T11:01:13.706316+00:00",
+        "last_success_at": "2026-12-26T11:01:13.706316+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "FairEconomy Calendar": {
+        "source": "FairEconomy Calendar",
+        "ok": true,
+        "latency_ms": 238.5,
+        "fetched_at": "2026-12-26T11:01:10.842798+00:00",
+        "last_success_at": "2026-12-26T11:01:10.842798+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 3600,
+        "stale": false
+      },
+      "CoinDesk News": {
+        "source": "CoinDesk News",
+        "ok": false,
+        "latency_ms": 165.3,
+        "fetched_at": "2026-12-26T11:01:10.787081+00:00",
+        "last_success_at": null,
+        "error": "Failed after 1 attempt(s): HTTP 429 Too Many Requests (Retry-After 60 sn)",
+        "stale_after_seconds": 1800,
+        "stale": false
+      },
+      "CryptoCompare News": {
+        "source": "CryptoCompare News",
+        "ok": false,
+        "latency_ms": 123.7,
+        "fetched_at": "2026-12-26T11:01:10.910984+00:00",
+        "last_success_at": null,
+        "error": "Failed after 1 attempt(s): 401 Client Error: Unauthorized for url: https://min-api.cryptocompare.com/data/v2/news/?lang=EN&sortOrder=latest&limit=10",
+        "stale_after_seconds": 1800,
+        "stale": false
+      },
+      "Alternative.me FNG": {
+        "source": "Alternative.me FNG",
+        "ok": true,
+        "latency_ms": 341.5,
+        "fetched_at": "2026-12-26T11:01:10.961696+00:00",
+        "last_success_at": "2026-12-26T11:01:10.961696+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 1800,
+        "stale": false
+      },
+      "Cointelegraph News": {
+        "source": "Cointelegraph News",
+        "ok": true,
+        "latency_ms": 102.0,
+        "fetched_at": "2026-12-26T11:01:11.014212+00:00",
+        "last_success_at": "2026-12-26T11:01:11.014212+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 1800,
+        "stale": false
+      },
+      "TradingView Market Cap": {
+        "source": "TradingView Market Cap",
+        "ok": false,
+        "latency_ms": 140.5,
+        "fetched_at": "2026-12-26T11:01:10.725668+00:00",
+        "last_success_at": null,
+        "error": "Failed after 1 attempt(s): 403 Client Error: Forbidden for url: https://r.jina.ai/http://www.tradingview.com/symbols/TOTAL2/; Failed after 1 attempt(s): 403 Client Error: Forbidden for url: https://r.jina.ai/http://www.tradingview.com/symbols/BTC.D/?exchange=CRYPTOCAP; Failed after 1 attempt(s): 403 Client Error: Forbidden for url: https://r.jina.ai/http://www.tradingview.com/symbols/TOTAL/; Failed after 1 attempt(s): 403 Client Error: Forbidden for url: https://r.jina.ai/http://www.tradingview.com/symbols/TOTAL3/; Failed after 1 attempt(s): 403 Client Error: Forbidden for url: https://r.jina.ai/http://www.tradingview.com/symbols/OTHERS/?exchange=CRYPTOCAP; Failed after 1 attempt(s): 403 Client Error: Forbidden for url: https://r.jina.ai/http://www.tradingview.com/symbols/ETH.D/?exchange=CRYPTOCAP",
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "CoinGecko Global (mcap)": {
+        "source": "CoinGecko Global (mcap)",
+        "ok": true,
+        "latency_ms": 166.8,
+        "fetched_at": "2026-12-26T11:01:10.982222+00:00",
+        "last_success_at": "2026-12-26T11:01:10.982222+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "CoinGecko Top10": {
+        "source": "CoinGecko Top10",
+        "ok": true,
+        "latency_ms": 157.7,
+        "fetched_at": "2026-12-26T11:01:10.982237+00:00",
+        "last_success_at": "2026-12-26T11:01:10.982237+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 900,
+        "stale": false
+      },
+      "OKX Funding": {
+        "source": "OKX Funding",
+        "ok": true,
+        "latency_ms": 183.6,
+        "fetched_at": "2026-12-26T11:01:10.768967+00:00",
+        "last_success_at": "2026-12-26T11:01:10.768967+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "OKX Open Interest": {
+        "source": "OKX Open Interest",
+        "ok": true,
+        "latency_ms": 196.1,
+        "fetched_at": "2026-12-26T11:01:10.782789+00:00",
+        "last_success_at": "2026-12-26T11:01:10.782789+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "OKX Long/Short": {
+        "source": "OKX Long/Short",
+        "ok": true,
+        "latency_ms": 205.5,
+        "fetched_at": "2026-12-26T11:01:10.793596+00:00",
+        "last_success_at": "2026-12-26T11:01:10.793596+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 300,
+        "stale": false
+      },
+      "OKX Taker Volume": {
+        "source": "OKX Taker Volume",
+        "ok": true,
+        "latency_ms": 210.8,
+        "fetched_at": "2026-12-26T11:01:10.798333+00:00",
+        "last_success_at": "2026-12-26T11:01:10.798333+00:00",
+        "error": "",
+        "partial": false,
+        "stale_after_seconds": 300,
+        "stale": false
+      }
+    },
+    "ETF_FLOW_AGE_DAYS": 0,
+    "_score_warnings": []
+  },
+  "brief": {
+    "regime": {
+      "label": "Piyasa Rejimi",
+      "title": "Denge Araniyor",
+      "detail": "BTC 24s -1.93% | VIX 14.82",
+      "badge": "RANGE",
+      "class": "signal-neutral",
+      "why": [
+        "BTC degisimi -1.93%",
+        "VIX 14.82",
+        "OI 34,897.35 BTC"
+      ]
+    },
+    "positioning": {
+      "label": "Pozisyonlanma",
+      "title": "Short Baskisi",
+      "detail": "Funding %-0.0008 | L/S 1.360 | Taker 1.211",
+      "badge": "Long ağırlıklı",
+      "class": "signal-short",
+      "why": [
+        "Funding %-0.0008",
+        "Long/Short 1.360",
+        "Open interest 34,897.35 BTC"
+      ]
+    },
+    "liquidity": {
+      "label": "Likidite",
+      "title": "Savunmaci Konumlanma",
+      "detail": "ETF Netflow +281.7M $ | 24 Dec 2026 | Stable.C.D %15.71 | USDT.D %9.49",
+      "badge": "CASH",
+      "class": "signal-short",
+      "why": [
+        "ETF netflow +281.7M $",
+        "USDT.D %9.49",
+        "Stable.C.D %15.71"
+      ]
+    },
+    "focus": {
+      "label": "Odak Seviye",
+      "title": "Ortak Direnc",
+      "detail": "Kraken $50,500 | OKX $49,500 | KuCoin $49,500 | Coinbase $49,700",
+      "badge": "RESISTANCE",
+      "class": "signal-short",
+      "why": [
+        "Kraken $50,500 | OKX $49,500 | KuCoin $49,500 | Coinbase $49,700",
+        "Kraken direnc $50,500",
+        "OKX direnc $49,500"
+      ]
+    }
+  },
+  "analytics": {
+    "scores": {
+      "overall": 47,
+      "available": true,
+      "unavailable_factors": [],
+      "base_score": 56,
+      "penalty": 8.6,
+      "regime_band": "Neutral / Mixed",
+      "overlay": "Neutral / Mixed",
+      "fragility": {
+        "score": 48,
+        "label": "Manageable",
+        "flags": [
+          "Long/short dengesi bozuluyor",
+          "Taker akis tek yone yigiliyor",
+          "Momentum longlari asiri kalabalik",
+          "Macro ve crypto katilimi ayrisiyor"
+        ],
+        "imputed": []
+      },
+      "dominant_driver": "Volatility",
+      "weakest_driver": "Composite Participation",
+      "summary": "Volatility rejimi tasiyor, Composite Participation ise en zayif halka.",
+      "confidence": 23,
+      "confidence_label": "Fragile confidence",
+      "data_coverage": 100,
+      "calibration_note": "Kalibre edilmemiş sezgisel skor; olasılık veya pozisyon boyutu önerisi değildir.",
+      "bias": "Kararsiz rejim; teyit gelmeden agresif pozisyon almak icin erken.",
+      "invalidate_conditions": [
+        "Crypto breadth 50 altinda kalirsa hareket BTC-odakli ve dar tabanli hale gelir.",
+        "Macro ve crypto katilimi daha fazla ayrisirse composite participation kirilganlasir.",
+        "ETF akisi zayiflar ve DXY sert yukselirse likidite desteği kaybolur."
+      ],
+      "watch_next": [
+        "ETF akisi +281.7M $ ve DXY 106.1230",
+        "Funding %-0.0008 | L/S 1.360 | Taker 1.211",
+        "Macro breadth RSP 0.83% | IWM 0.49% | SPY 0.79%",
+        "Crypto breadth TOTAL3 $608.2B | BTC Dom %55.26 | VIX 14.82"
+      ],
+      "subscores": {
+        "Liquidity": 41,
+        "Volatility": 85,
+        "Positioning": 62,
+        "Participation": 40
+      },
+      "factors": [
+        {
+          "key": "liquidity",
+          "label": "Liquidity",
+          "score": 41,
+          "weight": 0.35,
+          "delta_7d": 4,
+          "trend": "up",
+          "summary": "ETF akimlari ve dolar/yield baskisi likidite rejimini belirliyor.",
+          "drivers": [
+            "ETF akislari destekleyici (+281.7M $)",
+            "DXY seviyesi baski yaratiyor (106.1230)",
+            "Stable.C.D baski yaratiyor (%15.71)"
+          ],
+          "metrics": [
+            {
+              "label": "ETF akislari",
+              "display": "+281.7M $",
+              "score": 100,
+              "weight": 0.3,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "DXY seviyesi",
+              "display": "106.1230",
+              "score": 0,
+              "weight": 0.16,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "DXY trendi",
+              "display": "-0.22%",
+              "score": 59,
+              "weight": 0.1,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "US10Y",
+              "display": "5.0280",
+              "score": 10,
+              "weight": 0.14,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "Yield trendi",
+              "display": "0.20%",
+              "score": 45,
+              "weight": 0.08,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "Stable.C.D",
+              "display": "%15.71",
+              "score": 0,
+              "weight": 0.1,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "USDT.D",
+              "display": "%9.49",
+              "score": 0,
+              "weight": 0.12,
+              "available": true,
+              "coverage_fraction": 1.0
+            }
+          ],
+          "coverage": 1.0,
+          "available": true,
+          "confidence": 100,
+          "confidence_label": "High confidence",
+          "state": "Kırılgan",
+          "contribution_raw": 14.35,
+          "contribution": 14.3,
+          "weight_pct": 35,
+          "trend_text": "iyileşiyor",
+          "primary_support": "ETF akislari",
+          "primary_risk": "DXY seviyesi"
+        },
+        {
+          "key": "volatility",
+          "label": "Volatility",
+          "score": 85,
+          "weight": 0.25,
+          "delta_7d": 3,
+          "trend": "up",
+          "summary": "Kontrollu vol pozitif; sikisan veya sok tipi vol ise rejimi kirilganlastiriyor.",
+          "drivers": [
+            "VIX trendi destekleyici (-5.48%)",
+            "VIX seviyesi destekleyici (14.82)",
+            "BTC 7g hareketi destekleyici (4.59%)"
+          ],
+          "metrics": [
+            {
+              "label": "VIX seviyesi",
+              "display": "14.82",
+              "score": 90,
+              "weight": 0.42,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "VIX trendi",
+              "display": "-5.48%",
+              "score": 96,
+              "weight": 0.12,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "BTC 24s oynaklik",
+              "display": "-1.93%",
+              "score": 81,
+              "weight": 0.24,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "BTC 7g hareketi",
+              "display": "4.59%",
+              "score": 84,
+              "weight": 0.14,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "Vol hizlanmasi",
+              "display": "2.59%",
+              "score": 52,
+              "weight": 0.08,
+              "available": true,
+              "coverage_fraction": 1.0
+            }
+          ],
+          "coverage": 1.0,
+          "available": true,
+          "confidence": 100,
+          "confidence_label": "High confidence",
+          "state": "Güçlü destek",
+          "contribution_raw": 21.25,
+          "contribution": 21.2,
+          "weight_pct": 25,
+          "trend_text": "Dengeleniyor",
+          "primary_support": "VIX trendi",
+          "primary_risk": "Vol hizlanmasi"
+        },
+        {
+          "key": "positioning",
+          "label": "Positioning",
+          "score": 62,
+          "weight": 0.2,
+          "delta_7d": 0,
+          "trend": "flat",
+          "summary": "Kalabalik trade ve squeeze riski burada olculuyor; bullish olmak otomatik yuksek puan vermiyor.",
+          "drivers": [
+            "Funding dengesi destekleyici (%-0.0008)",
+            "Open interest destekleyici (34,897.35 BTC)",
+            "Taker akis baski yaratiyor (1.211)"
+          ],
+          "metrics": [
+            {
+              "label": "Funding dengesi",
+              "display": "%-0.0008",
+              "score": 91,
+              "weight": 0.3,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "L/S dengesi",
+              "display": "1.360",
+              "score": 40,
+              "weight": 0.24,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "Taker akis",
+              "display": "1.211",
+              "score": 35,
+              "weight": 0.2,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "Open interest",
+              "display": "34,897.35 BTC",
+              "score": 75,
+              "weight": 0.16,
+              "available": true,
+              "coverage_fraction": 1.0
+            },
+            {
+              "label": "Fiyat-akis uyumu",
+              "display": "BTC -1.93% | ETF +281.7M $",
+              "score": 62,
+              "weight": 0.1,
+              "available": true,
+              "coverage_fraction": 1.0
+            }
+          ],
+          "coverage": 1.0,
+          "available": true,
+          "confidence": 100,
+          "confidence_label": "High confidence",
+          "state": "Yapıcı",
+          "contribution_raw": 12.4,
+          "contribution": 12.4,
+          "weight_pct": 20,
+          "trend_text": "Dengeleniyor",
+          "primary_support": "Funding dengesi",
+          "primary_risk": "Taker akis"
+        },
+        {
+          "key": "participation",
+          "label": "Composite Participation",
+          "score": 40,
+          "weight": 0.2,
+          "delta_7d": -1,
+          "trend": "flat",
+          "summary": "Macro ve crypto katilimi ayrisiyor; tek cepheden gelen risk-alimi kirilgan olabilir.",
+          "drivers": [
+            "Macro Breadth yapıcı (71/100)",
+            "Crypto Breadth stresli (24/100)",
+            "Macro/Crypto alignment 0/100"
+          ],
+          "metrics": [
+            {
+              "label": "Macro Breadth",
+              "display": "71/100 | Yapıcı",
+              "score": 71,
+              "weight": 0.396,
+              "available": true
+            },
+            {
+              "label": "Crypto Breadth",
+              "display": "24/100 | Stresli",
+              "score": 24,
+              "weight": 0.484,
+              "available": true
+            },
+            {
+              "label": "Participation alignment",
+              "display": "Gap 47 puan",
+              "score": 0,
+              "weight": 0.12,
+              "available": true
+            }
+          ],
+          "subfactors": {
+            "macro": {
+              "key": "macro_breadth",
+              "label": "Macro Breadth",
+              "score": 71,
+              "weight": 0.45,
+              "delta_7d": 4,
+              "trend": "up",
+              "summary": "Makro risk katiliminin mega-cap disina, sektorlere ve small-cap'lere yayilip yayilmadigini olcer.",
+              "drivers": [
+                "Sector participation destekleyici (5/5 sectors positive)",
+                "Mega-cap concentration destekleyici (QQQ-RSP -0.30pp)",
+                "Cross-index confirmation destekleyici (4/5 indices positive)"
+              ],
+              "metrics": [
+                {
+                  "label": "Equal-weight participation",
+                  "display": "RSP-SPY +0.04pp",
+                  "score": 51,
+                  "weight": 0.26,
+                  "available": true,
+                  "coverage_fraction": 1.0
+                },
+                {
+                  "label": "Small-cap participation",
+                  "display": "IWM-SPY -0.30pp",
+                  "score": 45,
+                  "weight": 0.22,
+                  "available": true,
+                  "coverage_fraction": 1.0
+                },
+                {
+                  "label": "Sector participation",
+                  "display": "5/5 sectors positive",
+                  "score": 100,
+                  "weight": 0.24,
+                  "available": true,
+                  "coverage_fraction": 1.0
+                },
+                {
+                  "label": "Cross-index confirmation",
+                  "display": "4/5 indices positive",
+                  "score": 75,
+                  "weight": 0.16,
+                  "available": true,
+                  "coverage_fraction": 1.0
+                },
+                {
+                  "label": "Mega-cap concentration",
+                  "display": "QQQ-RSP -0.30pp",
+                  "score": 100,
+                  "weight": 0.12,
+                  "available": true,
+                  "coverage_fraction": 1.0
+                }
+              ],
+              "primary_support": "Sector participation",
+              "primary_risk": "Small-cap participation",
+              "proxy_note": "ETF ve cross-index proxy'leri kullaniliyor.",
+              "coverage": 1.0,
+              "available": true,
+              "confidence": 100,
+              "confidence_label": "High confidence",
+              "state": "Yapıcı"
+            },
+            "crypto": {
+              "key": "crypto_breadth",
+              "label": "Crypto Breadth",
+              "score": 24,
+              "weight": 0.55,
+              "delta_7d": -8,
+              "trend": "down",
+              "summary": "Kripto hareketinin BTC disina (stablecoin haric) ve altcoin getirilerine yayilip yayilmadigini olcer.",
+              "drivers": [
+                "Altcoin getiri genisligi baski yaratiyor (1/8 alt BTC'den iyi)",
+                "BTC-disi pay (stable haric) baski yaratiyor (34.4%)",
+                "OTHERS payi baski yaratiyor (9.4%)"
+              ],
+              "metrics": [
+                {
+                  "label": "BTC-disi pay (stable haric)",
+                  "display": "34.4%",
+                  "score": 24,
+                  "weight": 0.45,
+                  "available": true,
+                  "coverage_fraction": 1.0
+                },
+                {
+                  "label": "OTHERS payi",
+                  "display": "9.4%",
+                  "score": 45,
+                  "weight": 0.2,
+                  "available": true,
+                  "coverage_fraction": 1.0
+                },
+                {
+                  "label": "Altcoin getiri genisligi",
+                  "display": "1/8 alt BTC'den iyi",
+                  "score": 12,
+                  "weight": 0.35,
+                  "available": true,
+                  "coverage_fraction": 1.0
+                }
+              ],
+              "primary_support": "OTHERS payi",
+              "primary_risk": "Altcoin getiri genisligi",
+              "proxy_note": "Stablecoin haric BTC-disi pay, OTHERS payi ve altcoin/BTC getiri genisligi kullaniliyor.",
+              "coverage": 1.0,
+              "available": true,
+              "confidence": 100,
+              "confidence_label": "High confidence",
+              "state": "Stresli"
+            }
+          },
+          "coverage": 1.0,
+          "available": true,
+          "confidence": 100,
+          "confidence_label": "High confidence",
+          "state": "Kırılgan",
+          "contribution_raw": 8.0,
+          "contribution": 8.0,
+          "weight_pct": 20,
+          "trend_text": "Dengeleniyor",
+          "primary_support": "Macro Breadth",
+          "primary_risk": "Participation alignment"
+        }
+      ],
+      "participation": {
+        "key": "participation",
+        "label": "Composite Participation",
+        "score": 40,
+        "weight": 0.2,
+        "delta_7d": -1,
+        "trend": "flat",
+        "summary": "Macro ve crypto katilimi ayrisiyor; tek cepheden gelen risk-alimi kirilgan olabilir.",
+        "drivers": [
+          "Macro Breadth yapıcı (71/100)",
+          "Crypto Breadth stresli (24/100)",
+          "Macro/Crypto alignment 0/100"
+        ],
+        "metrics": [
+          {
+            "label": "Macro Breadth",
+            "display": "71/100 | Yapıcı",
+            "score": 71,
+            "weight": 0.396,
+            "available": true
+          },
+          {
+            "label": "Crypto Breadth",
+            "display": "24/100 | Stresli",
+            "score": 24,
+            "weight": 0.484,
+            "available": true
+          },
+          {
+            "label": "Participation alignment",
+            "display": "Gap 47 puan",
+            "score": 0,
+            "weight": 0.12,
+            "available": true
+          }
+        ],
+        "subfactors": {
+          "macro": {
+            "key": "macro_breadth",
+            "label": "Macro Breadth",
+            "score": 71,
+            "weight": 0.45,
+            "delta_7d": 4,
+            "trend": "up",
+            "summary": "Makro risk katiliminin mega-cap disina, sektorlere ve small-cap'lere yayilip yayilmadigini olcer.",
+            "drivers": [
+              "Sector participation destekleyici (5/5 sectors positive)",
+              "Mega-cap concentration destekleyici (QQQ-RSP -0.30pp)",
+              "Cross-index confirmation destekleyici (4/5 indices positive)"
+            ],
+            "metrics": [
+              {
+                "label": "Equal-weight participation",
+                "display": "RSP-SPY +0.04pp",
+                "score": 51,
+                "weight": 0.26,
+                "available": true,
+                "coverage_fraction": 1.0
+              },
+              {
+                "label": "Small-cap participation",
+                "display": "IWM-SPY -0.30pp",
+                "score": 45,
+                "weight": 0.22,
+                "available": true,
+                "coverage_fraction": 1.0
+              },
+              {
+                "label": "Sector participation",
+                "display": "5/5 sectors positive",
+                "score": 100,
+                "weight": 0.24,
+                "available": true,
+                "coverage_fraction": 1.0
+              },
+              {
+                "label": "Cross-index confirmation",
+                "display": "4/5 indices positive",
+                "score": 75,
+                "weight": 0.16,
+                "available": true,
+                "coverage_fraction": 1.0
+              },
+              {
+                "label": "Mega-cap concentration",
+                "display": "QQQ-RSP -0.30pp",
+                "score": 100,
+                "weight": 0.12,
+                "available": true,
+                "coverage_fraction": 1.0
+              }
+            ],
+            "primary_support": "Sector participation",
+            "primary_risk": "Small-cap participation",
+            "proxy_note": "ETF ve cross-index proxy'leri kullaniliyor.",
+            "coverage": 1.0,
+            "available": true,
+            "confidence": 100,
+            "confidence_label": "High confidence",
+            "state": "Yapıcı"
+          },
+          "crypto": {
+            "key": "crypto_breadth",
+            "label": "Crypto Breadth",
+            "score": 24,
+            "weight": 0.55,
+            "delta_7d": -8,
+            "trend": "down",
+            "summary": "Kripto hareketinin BTC disina (stablecoin haric) ve altcoin getirilerine yayilip yayilmadigini olcer.",
+            "drivers": [
+              "Altcoin getiri genisligi baski yaratiyor (1/8 alt BTC'den iyi)",
+              "BTC-disi pay (stable haric) baski yaratiyor (34.4%)",
+              "OTHERS payi baski yaratiyor (9.4%)"
+            ],
+            "metrics": [
+              {
+                "label": "BTC-disi pay (stable haric)",
+                "display": "34.4%",
+                "score": 24,
+                "weight": 0.45,
+                "available": true,
+                "coverage_fraction": 1.0
+              },
+              {
+                "label": "OTHERS payi",
+                "display": "9.4%",
+                "score": 45,
+                "weight": 0.2,
+                "available": true,
+                "coverage_fraction": 1.0
+              },
+              {
+                "label": "Altcoin getiri genisligi",
+                "display": "1/8 alt BTC'den iyi",
+                "score": 12,
+                "weight": 0.35,
+                "available": true,
+                "coverage_fraction": 1.0
+              }
+            ],
+            "primary_support": "OTHERS payi",
+            "primary_risk": "Altcoin getiri genisligi",
+            "proxy_note": "Stablecoin haric BTC-disi pay, OTHERS payi ve altcoin/BTC getiri genisligi kullaniliyor.",
+            "coverage": 1.0,
+            "available": true,
+            "confidence": 100,
+            "confidence_label": "High confidence",
+            "state": "Stresli"
+          }
+        },
+        "coverage": 1.0,
+        "available": true,
+        "confidence": 100,
+        "confidence_label": "High confidence",
+        "state": "Kırılgan",
+        "contribution_raw": 8.0,
+        "contribution": 8.0,
+        "weight_pct": 20,
+        "trend_text": "Dengeleniyor",
+        "primary_support": "Macro Breadth",
+        "primary_risk": "Participation alignment"
+      }
+    },
+    "scenarios": [
+      {
+        "Scenario": "Bullish",
+        "Trigger": "Fiyat 50,500 ustu kalirsa",
+        "Follow-through": "ETF akisi +281.7M $ ve funding %-0.0008 destekleyici olmali"
+      },
+      {
+        "Scenario": "Base",
+        "Trigger": "Fiyat 48,100 - 50,500 araliginda kalirsa",
+        "Follow-through": "VIX 14.82 ve USDT.D %9.49 dengeyi korumali"
+      },
+      {
+        "Scenario": "Bear",
+        "Trigger": "Fiyat 48,100 alti kapanirsa",
+        "Follow-through": "Funding %-0.0008 ve ETF netflow +281.7M $ zayiflamayi teyit etmeli"
+      }
+    ],
+    "decision": {
+      "verdict": {
+        "verdict": "DİKKAT",
+        "verdict_en": "SELECTIVE",
+        "color": "warning",
+        "summary": "Karma sinyal. Sadece en yüksek kaliteli setup'lar değerlendirilebilir.",
+        "action": "Yalnızca en güçlü teyitlerde hareket et; agresif olma.",
+        "size_guidance": "Boyut önerisi yok (kalibre edilmemiş sezgisel karar)",
+        "calibration_note": "Kalibre edilmemiş sezgisel skor; olasılık veya pozisyon boyutu önerisi değildir.",
+        "decisive_factors": [
+          "EWS pencere açık (58/100)"
+        ],
+        "triggers": [],
+        "risk_off_gate": false,
+        "global_signal": "NEUTRAL",
+        "mqs_score": 47,
+        "ews_score": 58,
+        "frag_score": 48,
+        "overall": 47
+      },
+      "mqs": {
+        "score": 47,
+        "label": "Karışık",
+        "color": "warning",
+        "components": [
+          {
+            "key": "liquidity",
+            "label": "Liquidity",
+            "score": 41,
+            "weight": 35,
+            "available": true
+          },
+          {
+            "key": "volatility",
+            "label": "Volatility",
+            "score": 85,
+            "weight": 25,
+            "available": true
+          },
+          {
+            "key": "positioning",
+            "label": "Positioning",
+            "score": 62,
+            "weight": 20,
+            "available": true
+          },
+          {
+            "key": "participation",
+            "label": "Participation",
+            "score": 40,
+            "weight": 20,
+            "available": true
+          }
+        ],
+        "available": true,
+        "strongest": "Volatility",
+        "weakest": "Participation",
+        "frag_penalty": 0.0,
+        "gap_penalty": 9.2
+      },
+      "ews": {
+        "score": 58,
+        "label": "Dikkatli Ol",
+        "color": "warning",
+        "components": [
+          {
+            "key": "orderbook",
+            "label": "Order Book",
+            "score": 62,
+            "weight": 30,
+            "available": true
+          },
+          {
+            "key": "momentum",
+            "label": "Momentum",
+            "score": 22,
+            "weight": 25,
+            "available": true
+          },
+          {
+            "key": "volatility",
+            "label": "Vol Regime",
+            "score": 85,
+            "weight": 25,
+            "available": true
+          },
+          {
+            "key": "positioning",
+            "label": "Positioning Room",
+            "score": 62,
+            "weight": 20,
+            "available": true
+          }
+        ],
+        "available": true,
+        "strongest": "Vol Regime",
+        "weakest": "Momentum",
+        "support": "$48,100",
+        "resistance": "$50,500",
+        "ob_signal": "Ortak direnc guclu",
+        "bias": "SHORT"
+      },
+      "explainability": {
+        "decision_reason_codes": [
+          "NO_MAJOR_THRESHOLD_HIT",
+          "VERDICT_SELECTIVE"
+        ],
+        "top_positive_drivers": [
+          {
+            "label": "VIX",
+            "value": "-5.48%",
+            "impact": 5.48
+          },
+          {
+            "label": "DAX",
+            "value": "+1.41%",
+            "impact": 1.41
+          },
+          {
+            "label": "SP500",
+            "value": "+0.71%",
+            "impact": 0.71
+          }
+        ],
+        "top_negative_drivers": [
+          {
+            "label": "ETH",
+            "value": "-1.98%",
+            "impact": -1.98
+          },
+          {
+            "label": "BTC",
+            "value": "-1.93%",
+            "impact": -1.93
+          },
+          {
+            "label": "BTC/GOLD",
+            "value": "-2.71pp",
+            "impact": -0.9
+          }
+        ],
+        "threshold_hits": [],
+        "guardrail_warnings": [],
+        "data_quality_summary": {
+          "validation_warning_count": 0,
+          "failed_source_count": 0,
+          "unknown_region_count": 0,
+          "timestamp_span_seconds": 3.1,
+          "coverage": "14/14"
+        },
+        "dominant_driver_reason": "Volatility has the largest weighted contribution (21.2 pt at 25% weight).",
+        "weakest_link_reason": "Composite Participation has the lowest factor score (40/100); it is the first place to watch for invalidation."
+      },
+      "decision_reason_codes": [
+        "NO_MAJOR_THRESHOLD_HIT",
+        "VERDICT_SELECTIVE"
+      ],
+      "top_positive_drivers": [
+        {
+          "label": "VIX",
+          "value": "-5.48%",
+          "impact": 5.48
+        },
+        {
+          "label": "DAX",
+          "value": "+1.41%",
+          "impact": 1.41
+        },
+        {
+          "label": "SP500",
+          "value": "+0.71%",
+          "impact": 0.71
+        }
+      ],
+      "top_negative_drivers": [
+        {
+          "label": "ETH",
+          "value": "-1.98%",
+          "impact": -1.98
+        },
+        {
+          "label": "BTC",
+          "value": "-1.93%",
+          "impact": -1.93
+        },
+        {
+          "label": "BTC/GOLD",
+          "value": "-2.71pp",
+          "impact": -0.9
+        }
+      ],
+      "threshold_hits": [],
+      "guardrail_warnings": [],
+      "data_quality_summary": {
+        "validation_warning_count": 0,
+        "failed_source_count": 0,
+        "unknown_region_count": 0,
+        "timestamp_span_seconds": 3.1,
+        "coverage": "14/14"
+      },
+      "dominant_driver_reason": "Volatility has the largest weighted contribution (21.2 pt at 25% weight).",
+      "weakest_link_reason": "Composite Participation has the lowest factor score (40/100); it is the first place to watch for invalidation."
+    },
+    "risk_on_off": {
+      "available": true,
+      "global_score": 54,
+      "global_signal": "NEUTRAL",
+      "global_color": "warning",
+      "strict_score": 54,
+      "strict_signal": "NEUTRAL",
+      "strict_color": "warning",
+      "live_score": 54,
+      "sync_q": 50,
+      "agree_q": 57,
+      "positive_q": 57,
+      "regions": [
+        {
+          "name": "ASIA",
+          "score": 43.7,
+          "weight": 0.18,
+          "signal": "RISK OFF",
+          "color": "negative",
+          "breadth_pos": 1,
+          "breadth_total": 3,
+          "breadth_pct": 33.0,
+          "agree_pct": 67.0,
+          "assets": [
+            {
+              "label": "N225",
+              "key": "NIKKEI_C",
+              "change": "-0.61%",
+              "value": -0.61,
+              "pos": false,
+              "risk_sign": 1,
+              "estimated": false
+            },
+            {
+              "label": "HSI",
+              "key": "HSI_C",
+              "change": "+0.46%",
+              "value": 0.46,
+              "pos": true,
+              "risk_sign": 1,
+              "estimated": false
+            },
+            {
+              "label": "SHCOMP",
+              "key": "SHCOMP_C",
+              "change": "-0.73%",
+              "value": -0.73,
+              "pos": false,
+              "risk_sign": 1,
+              "estimated": false
+            }
+          ],
+          "coverage": "3/3",
+          "coverage_score": 100,
+          "warnings": [],
+          "weight_pct": 18,
+          "coverage_quality": "FULL",
+          "confidence_score": 87,
+          "confidence_tier": "HIGH",
+          "available": true
+        },
+        {
+          "name": "EUROPE",
+          "score": 69.5,
+          "weight": 0.16,
+          "signal": "RISK ON",
+          "color": "positive",
+          "breadth_pos": 2,
+          "breadth_total": 2,
+          "breadth_pct": 100.0,
+          "agree_pct": 100.0,
+          "assets": [
+            {
+              "label": "DAX",
+              "key": "DAX_C",
+              "change": "+1.41%",
+              "value": 1.41,
+              "pos": true,
+              "risk_sign": 1,
+              "estimated": false
+            },
+            {
+              "label": "FTSE",
+              "key": "FTSE_C",
+              "change": "+0.28%",
+              "value": 0.28,
+              "pos": true,
+              "risk_sign": 1,
+              "estimated": false
+            }
+          ],
+          "coverage": "2/2",
+          "coverage_score": 100,
+          "warnings": [],
+          "weight_pct": 16,
+          "coverage_quality": "FULL",
+          "confidence_score": 100,
+          "confidence_tier": "HIGH",
+          "available": true
+        },
+        {
+          "name": "US FUTURES",
+          "score": 63.3,
+          "weight": 0.18,
+          "signal": "RISK ON",
+          "color": "positive",
+          "breadth_pos": 2,
+          "breadth_total": 2,
+          "breadth_pct": 100.0,
+          "agree_pct": 100.0,
+          "assets": [
+            {
+              "label": "SP500",
+              "key": "SP500_C",
+              "change": "+0.71%",
+              "value": 0.71,
+              "pos": true,
+              "risk_sign": 1,
+              "estimated": false
+            },
+            {
+              "label": "NASDAQ",
+              "key": "NASDAQ_C",
+              "change": "+0.50%",
+              "value": 0.5,
+              "pos": true,
+              "risk_sign": 1,
+              "estimated": false
+            }
+          ],
+          "coverage": "2/2",
+          "coverage_score": 100,
+          "warnings": [],
+          "weight_pct": 18,
+          "coverage_quality": "FULL",
+          "confidence_score": 100,
+          "confidence_tier": "HIGH",
+          "available": true
+        },
+        {
+          "name": "CRYPTO",
+          "score": 36.0,
+          "weight": 0.18,
+          "signal": "RISK OFF",
+          "color": "negative",
+          "breadth_pos": 0,
+          "breadth_total": 2,
+          "breadth_pct": 0.0,
+          "agree_pct": 100.0,
+          "assets": [
+            {
+              "label": "BTC",
+              "key": "BTC_C",
+              "change": "-1.93%",
+              "value": -1.93,
+              "pos": false,
+              "risk_sign": 1,
+              "estimated": false
+            },
+            {
+              "label": "ETH",
+              "key": "ETH_C",
+              "change": "-1.98%",
+              "value": -1.98,
+              "pos": false,
+              "risk_sign": 1,
+              "estimated": false
+            }
+          ],
+          "coverage": "2/2",
+          "coverage_score": 100,
+          "warnings": [],
+          "weight_pct": 18,
+          "coverage_quality": "FULL",
+          "confidence_score": 100,
+          "confidence_tier": "HIGH",
+          "available": true
+        }
+      ],
+      "macro_stress": {
+        "name": "MACRO STRESS",
+        "score": 58.4,
+        "available": true,
+        "weight": 0.3,
+        "signal": "NEUTRAL",
+        "color": "warning",
+        "assets": [
+          {
+            "label": "DXY",
+            "key": "DXY_C",
+            "change": "-0.22%",
+            "value": -0.22,
+            "pos": true,
+            "risk_sign": -1
+          },
+          {
+            "label": "VIX",
+            "key": "VIX_C",
+            "change": "-5.48%",
+            "value": -5.48,
+            "pos": true,
+            "risk_sign": -1
+          },
+          {
+            "label": "US10Y",
+            "key": "US10Y_C",
+            "change": "+0.20%",
+            "value": 0.2,
+            "pos": false,
+            "risk_sign": -1
+          },
+          {
+            "label": "OIL",
+            "key": "OIL_C",
+            "change": "-0.44%",
+            "value": -0.44,
+            "pos": true,
+            "risk_sign": -1
+          },
+          {
+            "label": "GOLD",
+            "key": "GOLD_C",
+            "change": "+0.78%",
+            "value": 0.78,
+            "pos": false,
+            "risk_sign": -1
+          }
+        ],
+        "dxy": "-0.22%",
+        "vix": "-5.48%",
+        "us10y": "+0.20%",
+        "oil": "-0.44%",
+        "gold": "+0.78%",
+        "coverage": "5/5",
+        "scaling": "volatility-scaled z (static daily sigma)"
+      },
+      "drivers": [
+        {
+          "label": "VIX",
+          "change": "-5.48%",
+          "impact": 5.48,
+          "bar_pct": 100
+        },
+        {
+          "label": "DAX",
+          "change": "+1.41%",
+          "impact": 1.41,
+          "bar_pct": 41
+        },
+        {
+          "label": "SP500",
+          "change": "+0.71%",
+          "impact": 0.71,
+          "bar_pct": 30
+        }
+      ],
+      "drags": [
+        {
+          "label": "ETH",
+          "change": "-1.98%",
+          "impact": -1.98,
+          "bar_pct": 49
+        },
+        {
+          "label": "BTC",
+          "change": "-1.93%",
+          "impact": -1.93,
+          "bar_pct": 48
+        },
+        {
+          "label": "BTC/GOLD",
+          "change": "-2.71pp",
+          "impact": -0.9,
+          "bar_pct": 33
+        }
+      ],
+      "coverage": "14/14",
+      "risk_on_count": 2,
+      "neutral_count": 0,
+      "risk_off_count": 2,
+      "phase": "NEUTRAL PHASE",
+      "side_bias": "NEUTRAL",
+      "playbook": "neutral bias · selective mean-reversion only · uncalibrated heuristic",
+      "confidence_score": 67,
+      "confidence_tier": "MEDIUM",
+      "decomposition": {
+        "note": "Component deviations from neutral; not additive.",
+        "strict": {
+          "mkt": 0.3,
+          "stress": 0.84,
+          "btc_tx": -3.0,
+          "prelim_factor": 0.35,
+          "total": 0.4
+        },
+        "live": {
+          "mkt": 0.3,
+          "stress": 0.84,
+          "btc_tx": -3.0,
+          "prelim_factor": 1.25,
+          "total": 0.4
+        }
+      },
+      "cross_asset_transmission": {
+        "score": 20,
+        "signal": "RISK OFF",
+        "items": [
+          {
+            "pair": "ETH/BTC",
+            "spread": -0.05,
+            "display": "-0.05",
+            "score": 49,
+            "signal": "NEUTRAL",
+            "contribution": -0.1
+          },
+          {
+            "pair": "BTC/NQ",
+            "spread": -2.43,
+            "display": "-2.43",
+            "score": 9,
+            "signal": "NEGATIVE",
+            "contribution": -4.1
+          },
+          {
+            "pair": "BTC/GOLD",
+            "spread": -2.71,
+            "display": "-2.71",
+            "score": 4,
+            "signal": "NEGATIVE",
+            "contribution": -4.6
+          }
+        ]
+      },
+      "ai_analysis": {
+        "source": "deterministic_template",
+        "top_driver": "VIX (+5.48)",
+        "top_drag": "ETH (-1.98)",
+        "implication": "Mixed tape; prioritize confirmed setups.",
+        "text": "Top driver: VIX (+5.48). Top drag: ETH (-1.98). Implication: Mixed tape; prioritize confirmed setups. Playbook: neutral bias · selective mean-reversion only · uncalibrated heuristic | Side: NEUTRAL | Confidence: MEDIUM."
+      },
+      "calibration_note": "Kalibre edilmemiş sezgisel skor; olasılık veya pozisyon boyutu önerisi değildir."
+    },
+    "validation_warnings": [],
+    "telemetry": {
+      "metrics": {
+        "validation_warning_count": 0,
+        "data_health_failed_source_count": 0,
+        "unknown_region_count": 0,
+        "region_coverage_score": {
+          "ASIA": 100,
+          "EUROPE": 100,
+          "US FUTURES": 100,
+          "CRYPTO": 100
+        },
+        "source_timestamp_span_seconds": 3.1,
+        "crypto_cap_ratio_clamp_count": 0,
+        "global_signal_flip_count": 0,
+        "decision_verdict_flip_count": 0,
+        "mqs_minus_ews_gap": -11,
+        "btc_nq_spread_pp": -2.43,
+        "macro_stress_score": 58.4,
+        "yfinance_failed_symbol_count": 0
+      },
+      "failed_sources": [],
+      "data_quality_summary": {
+        "validation_warning_count": 0,
+        "failed_source_count": 0,
+        "unknown_region_count": 0,
+        "timestamp_span_seconds": 3.1,
+        "coverage": "14/14"
+      }
+    },
+    "observability_alerts": [],
+    "data_quality": {
+      "level": "ok",
+      "warning_count": 0,
+      "critical_count": 0,
+      "alert_count": 0,
+      "headline": "Veri kalitesi: uyari yok.",
+      "warnings": [],
+      "critical_alerts": [],
+      "data_coverage": 100,
+      "calibration_note": "Kalibre edilmemiş sezgisel skor; olasılık veya pozisyon boyutu önerisi değildir."
+    },
+    "provider_degradation": {
+      "mode": "normal",
+      "policies": []
+    }
+  },
+  "alerts": [
+    {
+      "title": "DXY alarmi",
+      "detail": "DXY 106.1230 | esik 103.00 — güçlü dolar kripto için baskıcı",
+      "level": "warning"
+    }
+  ],
+  "health_summary": {
+    "total_sources": 35,
+    "healthy_sources": 30,
+    "partial_sources": [],
+    "failed_sources": [],
+    "fallback_sources": {
+      "CoinDesk News": "Cointelegraph News",
+      "CryptoCompare News": "Cointelegraph News",
+      "TradingView Commodities": "yFinance Commodities (fallback)",
+      "TradingView Market Cap": "CoinGecko Global (mcap)",
+      "TradingView USDT.D": "CoinGecko Global (usdt)"
+    },
+    "stale_sources": [],
+    "rows": [
+      {
+        "Kaynak": "Alternative.me FNG",
+        "Durum": "OK",
+        "Gecikme": "342 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "CoinDesk News",
+        "Durum": "YEDEK",
+        "Gecikme": "165 ms",
+        "Son basarili": "Never",
+        "Hata": "Birincil kaynak yanıt vermedi; veri Cointelegraph News üzerinden geldi."
+      },
+      {
+        "Kaynak": "CoinGecko Global (mcap)",
+        "Durum": "OK",
+        "Gecikme": "167 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "CoinGecko Global (usdt)",
+        "Durum": "OK",
+        "Gecikme": "272 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "CoinGecko Top10",
+        "Durum": "OK",
+        "Gecikme": "158 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "Coinbase Order Book",
+        "Durum": "OK",
+        "Gecikme": "261 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "Coinpaprika Altcoins",
+        "Durum": "OK",
+        "Gecikme": "526 ms",
+        "Son basarili": "26.12 14:01:11",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "Coinpaprika BTC",
+        "Durum": "OK",
+        "Gecikme": "144 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "Coinpaprika ETH Dominance",
+        "Durum": "OK",
+        "Gecikme": "139 ms",
+        "Son basarili": "26.12 14:01:13",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "Coinpaprika Global",
+        "Durum": "OK",
+        "Gecikme": "146 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "Cointelegraph News",
+        "Durum": "OK",
+        "Gecikme": "102 ms",
+        "Son basarili": "26.12 14:01:11",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "CryptoCompare News",
+        "Durum": "YEDEK",
+        "Gecikme": "124 ms",
+        "Son basarili": "Never",
+        "Hata": "Birincil kaynak yanıt vermedi; veri Cointelegraph News üzerinden geldi."
+      },
+      {
+        "Kaynak": "DeFiLlama Stablecoins",
+        "Durum": "OK",
+        "Gecikme": "147 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "FRED FEDFUNDS",
+        "Durum": "OK",
+        "Gecikme": "443 ms",
+        "Son basarili": "26.12 14:01:13",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "FRED M2",
+        "Durum": "OK",
+        "Gecikme": "3168 ms",
+        "Son basarili": "26.12 14:01:13",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "FairEconomy Calendar",
+        "Durum": "OK",
+        "Gecikme": "238 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "Farside ETF Flow",
+        "Durum": "OK",
+        "Gecikme": "1054 ms",
+        "Son basarili": "26.12 14:01:13",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "Gate.io Order Book",
+        "Durum": "OK",
+        "Gecikme": "548 ms",
+        "Son basarili": "26.12 14:01:11",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "Kraken Order Book",
+        "Durum": "OK",
+        "Gecikme": "114 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "KuCoin Order Book",
+        "Durum": "OK",
+        "Gecikme": "338 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "OKX Funding",
+        "Durum": "OK",
+        "Gecikme": "184 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "OKX Long/Short",
+        "Durum": "OK",
+        "Gecikme": "206 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "OKX Open Interest",
+        "Durum": "OK",
+        "Gecikme": "196 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "OKX Order Book",
+        "Durum": "OK",
+        "Gecikme": "239 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "OKX Taker Volume",
+        "Durum": "OK",
+        "Gecikme": "211 ms",
+        "Son basarili": "26.12 14:01:10",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "TradingView Commodities",
+        "Durum": "YEDEK",
+        "Gecikme": "1737 ms",
+        "Son basarili": "Never",
+        "Hata": "Birincil kaynak yanıt vermedi; veri yFinance Commodities (fallback) üzerinden geldi."
+      },
+      {
+        "Kaynak": "TradingView FX",
+        "Durum": "OK",
+        "Gecikme": "3002 ms",
+        "Son basarili": "26.12 14:01:13",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "TradingView Indices",
+        "Durum": "OK",
+        "Gecikme": "2863 ms",
+        "Son basarili": "26.12 14:01:13",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "TradingView Market Cap",
+        "Durum": "YEDEK",
+        "Gecikme": "140 ms",
+        "Son basarili": "Never",
+        "Hata": "Birincil kaynak yanıt vermedi; veri CoinGecko Global (mcap) üzerinden geldi."
+      },
+      {
+        "Kaynak": "TradingView USDT.D",
+        "Durum": "YEDEK",
+        "Gecikme": "102 ms",
+        "Son basarili": "Never",
+        "Hata": "Birincil kaynak yanıt vermedi; veri CoinGecko Global (usdt) üzerinden geldi."
+      },
+      {
+        "Kaynak": "yFinance Breadth Proxies",
+        "Durum": "OK",
+        "Gecikme": "2750 ms",
+        "Son basarili": "26.12 14:01:13",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "yFinance Commodities (fallback)",
+        "Durum": "OK",
+        "Gecikme": "887 ms",
+        "Son basarili": "26.12 14:01:13",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "yFinance Correlation",
+        "Durum": "OK",
+        "Gecikme": "1555 ms",
+        "Son basarili": "26.12 14:01:12",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "yFinance ETFs",
+        "Durum": "OK",
+        "Gecikme": "1056 ms",
+        "Son basarili": "26.12 14:01:11",
+        "Hata": "-"
+      },
+      {
+        "Kaynak": "yFinance Indices (fallback)",
+        "Durum": "OK",
+        "Gecikme": "231 ms",
+        "Son basarili": "26.12 14:01:13",
+        "Hata": "-"
+      }
+    ]
+  },
+  "regime_history": [
+    [
+      "2026-12-12",
+      null
+    ],
+    [
+      "2026-12-13",
+      null
+    ],
+    [
+      "2026-12-14",
+      null
+    ],
+    [
+      "2026-12-15",
+      null
+    ],
+    [
+      "2026-12-16",
+      null
+    ],
+    [
+      "2026-12-17",
+      null
+    ],
+    [
+      "2026-12-18",
+      null
+    ],
+    [
+      "2026-12-19",
+      null
+    ],
+    [
+      "2026-12-20",
+      null
+    ],
+    [
+      "2026-12-21",
+      null
+    ],
+    [
+      "2026-12-22",
+      null
+    ],
+    [
+      "2026-12-23",
+      null
+    ],
+    [
+      "2026-12-24",
+      null
+    ],
+    [
+      "2026-12-25",
+      null
+    ]
+  ],
+  "downloads": {
+    "summary_md": "# Gunluk Ozet\n\n- BTC: $49,377 | 24s -1.93%\n- Rejim skoru: 47/100\n- Veri kalitesi uyarilari: 0\n- Likidite: Savunmaci Konumlanma\n- Pozisyonlanma: Short Baskisi\n- Odak seviye: Kraken $50,500 | OKX $49,500 | KuCoin $49,500 | Coinbase $49,700\n- Veri sagligi: 30 saglikli / 0 problemli / 0 stale\n\n## Neden boyle dusunuyorum?\n- Denge Araniyor: BTC degisimi -1.93% | VIX 14.82 | OI 34,897.35 BTC\n- Short Baskisi: Funding %-0.0008 | Long/Short 1.360 | Open interest 34,897.35 BTC\n- Savunmaci Konumlanma: ETF netflow +281.7M $ | USDT.D %9.49 | Stable.C.D %15.71\n- Ortak Direnc: Kraken $50,500 | OKX $49,500 | KuCoin $49,500 | Coinbase $49,700 | Kraken direnc $50,500 | OKX direnc $49,500\n\n## Aktif Alarmlar\n- DXY alarmi: DXY 106.1230 | esik 103.00 — güçlü dolar kripto için baskıcı\n\n## Senaryo Matrisi\n- Bullish: Fiyat 50,500 ustu kalirsa | ETF akisi +281.7M $ ve funding %-0.0008 destekleyici olmali\n- Base: Fiyat 48,100 - 50,500 araliginda kalirsa | VIX 14.82 ve USDT.D %9.49 dengeyi korumali\n- Bear: Fiyat 48,100 alti kapanirsa | Funding %-0.0008 ve ETF netflow +281.7M $ zayiflamayi teyit etmeli"
+  }
+}

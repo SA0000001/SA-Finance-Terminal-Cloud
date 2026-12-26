@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-26T14:01:13+03:00",
+  "decision": {
+    "verdict": "Seçici",
+    "tone": "warning",
+    "reason": "Karma sinyal. Sadece en yüksek kaliteli setup'lar değerlendirilebilir.",
+    "weakest": "Katılım",
+    "quality_text": "Veri kalitesi iyi",
+    "quality_tone": "positive"
+  },
+  "regime": {
+    "available": true,
+    "overall": 47,
+    "band": "Nötr / karışık",
+    "tone": "warning"
+  },
+  "confidence": {
+    "text": "Düşük",
+    "tone": "negative"
+  },
+  "global_risk": {
+    "text": "Nötr",
+    "tone": "warning",
+    "agree": 57
+  },
+  "factors": [
+    {
+      "key": "liquidity",
+      "name": "Likidite",
+      "score": 41,
+      "tone": "warning",
+      "available": true,
+      "weakest": false
+    },
+    {
+      "key": "volatility",
+      "name": "Oynaklık",
+      "score": 85,
+      "tone": "positive",
+      "available": true,
+      "weakest": false
+    },
+    {
+      "key": "positioning",
+      "name": "Pozisyonlanma",
+      "score": 62,
+      "tone": "positive",
+      "available": true,
+      "weakest": false
+    },
+    {
+      "key": "participation",
+      "name": "Katılım",
+      "score": 40,
+      "tone": "negative",
+      "available": true,
+      "weakest": true
+    }
+  ],
+  "risk_on_off": {
+    "available": true,
+    "strict_score": 54,
+    "strict_signal": "NEUTRAL",
+    "strict_color": "warning",
+    "live_score": 54,
+    "global_signal": "NEUTRAL",
+    "global_color": "warning",
+    "phase": "NEUTRAL PHASE",
+    "side_bias": "NEUTRAL",
+    "confidence_tier": "MEDIUM",
+    "coverage": "14/14",
+    "agree_q": 57,
+    "regions": [
+      {
+        "name": "ASIA",
+        "score": 43.7,
+        "signal": "RISK OFF",
+        "color": "negative",
+        "available": true
+      },
+      {
+        "name": "EUROPE",
+        "score": 69.5,
+        "signal": "RISK ON",
+        "color": "positive",
+        "available": true
+      },
+      {
+        "name": "US FUTURES",
+        "score": 63.3,
+        "signal": "RISK ON",
+        "color": "positive",
+        "available": true
+      },
+      {
+        "name": "CRYPTO",
+        "score": 36.0,
+        "signal": "RISK OFF",
+        "color": "negative",
+        "available": true
+      }
+    ],
+    "macro_stress": {
+      "name": "MACRO STRESS",
+      "score": 58.4,
+      "signal": "NEUTRAL",
+      "color": "warning",
+      "available": true
+    }
+  },
+  "data_quality": {
+    "level": "ok",
+    "coverage": 100,
+    "warning_count": 0,
+    "critical_count": 0
+  }
+}
