@@ -70,6 +70,8 @@ class OnchainAnalytics:
     # SA-22/23: skorun dayandığı metrik kapsamı (%) ve ortak as-of tarihi
     coverage_pct: Optional[float] = None
     as_of_date: Optional[str] = None
+    # Ekranda gösterilen iki okuma (domain.onchain_split.split_summary); skor hesabına girmez.
+    split: Optional[dict] = None
 
 
 # ─── Scalar helpers ───────────────────────────────────────────────────────────

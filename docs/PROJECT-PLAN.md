@@ -370,3 +370,9 @@ Aynı iş akışı `onchain_snapshot.json`'u da yazar: On-Chain sekmesinin kendi
 (`ui.onchain_tab._load_and_compute`) çıktısı — `OnchainAnalytics`, kaynak durumları, stablecoin son piyasa değeri ve
 grafik penceresindeki (2025-01-01 sonrası) grafik kolonları. Yeni hesap yok. Yazılamazsa hata loglanır, diğer dosyalar
 yayımlanır. Kanıt: `tests/test_export_snapshot.py`.
+
+### On-chain iki okuma (27 Aralık 2026, Serhat onayıyla)
+On-Chain sekmesi ve Atlas, tek skor yerine iki okuma gösterir: "Değerleme" (0 ucuz, 100 pahalı) ve "Akış ve ağ"
+(50 değişim yok). Hesap `domain/onchain_split.py` içindedir; `onchain_snapshot.json` bunu `oc.split` alanında ve iki
+grafik kolonunda taşır. Eski skor, etiketi ve sürücüleri aynı dosyada yayımlanmaya devam eder (günlük skor kaydı);
+formülü donuktur. Kanıt: `tests/test_onchain_split.py`, `tests/test_decision_freeze.py`.

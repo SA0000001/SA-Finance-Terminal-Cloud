@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
+from dataclasses import replace
 from typing import Optional
 
 import pandas as pd
@@ -16,6 +17,7 @@ import streamlit as st
 
 from domain.formatting import PLACEHOLDER, hashrate_ehs
 from domain.onchain_analytics import OnchainAnalytics, build_onchain_analytics
+from domain.onchain_split import CHART_COLUMNS, build_onchain_split, has_market_cap, split_summary
 from services.http_utils import redact_secrets
 from services.onchain_data import (
     SOURCE_STATUS_CACHED,
@@ -263,6 +265,8 @@ _COL_LABELS: dict[str, str] = {
     "HashRate": "Hash Rate",
     "HashrateTrendProxy": "Hashrate Trend Proxy",
     "StablecoinSupplyRatio": "SSR",
+    "OnchainValuation": "Değerleme",
+    "OnchainFlow": "Akış ve ağ",
 }
 
 # Columns that benefit from a secondary y-axis (second colour group)
@@ -483,6 +487,75 @@ def _oc_dual_axis_chart(
     st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 
+# ─── İki okuma kartları ───────────────────────────────────────────────────────
+
+
+def _split_card(title: str, value, label, color: str, ends: tuple[str, ...], rows: list, note: str) -> str:
+    shown = PLACEHOLDER if value is None else f"{value:.0f}"
+    marker = (
+        ""
+        if value is None
+        else f"<i style='position:absolute;top:-4px;left:{value:.0f}%;width:6px;height:16px;margin-left:-3px;"
+        f"border-radius:3px;background:{color}'></i>"
+    )
+    row_html = "".join(
+        "<div style='display:flex;justify-content:space-between;gap:12px;padding:6px 0;"
+        "border-top:1px solid var(--border);font-size:0.78rem'>"
+        f"<span style='color:var(--text-secondary)'>{esc(name)}</span>"
+        f"<strong style='color:var(--text-primary)'>{PLACEHOLDER if v is None else f'{v:.0f}'}</strong></div>"
+        for name, v in rows
+    )
+    ends_html = "".join(f"<span>{esc(e)}</span>" for e in ends)
+    return (
+        "<div style='padding:16px 18px;border-radius:var(--r-sm);border:1px solid var(--border);"
+        "background:rgba(255,255,255,0.02);height:100%'>"
+        f"<div style='font-size:0.86rem;font-weight:700;color:var(--text-primary)'>{esc(title)}</div>"
+        "<div style='display:flex;align-items:baseline;gap:10px;margin:8px 0 12px'>"
+        f"<span style='font-size:2.6rem;font-weight:800;line-height:1;color:var(--text-primary)'>{shown}</span>"
+        f"<span style='font-size:1.0rem;font-weight:700;color:{color}'>{esc(label or PLACEHOLDER)}</span></div>"
+        "<div style='position:relative;height:8px;border-radius:4px;background:rgba(255,255,255,0.10)'>"
+        f"{marker}</div>"
+        "<div style='display:flex;justify-content:space-between;font-size:0.72rem;color:var(--text-muted);"
+        f"margin:8px 0 10px'>{ends_html}</div>{row_html}"
+        f"<div style='font-size:0.72rem;color:var(--text-muted);line-height:1.5;margin-top:8px'>{esc(note)}</div></div>"
+    )
+
+
+def split_cards_html(split: dict) -> tuple[str, str]:
+    """Değerleme ile Akış ve ağ kartları. Birleşik uygulama aynı metni üretir (eşleşme testi)."""
+    parts = split["components"]
+    change = split["stablecoin_change_pct"]
+    change_text = PLACEHOLDER if change is None else f"%{change:+.1f}".replace(".", ",")
+    return (
+        _split_card(
+            "Değerleme",
+            split["valuation"],
+            split["valuation_label"],
+            "var(--warning)",
+            ("0 ucuz", "100 pahalı"),
+            [
+                ("MVRV", parts["valuation_mvrv"]),
+                ("Mayer (fiyat / 200 günlük ortalama)", parts["valuation_mayer"]),
+                ("Puell (madenci geliri, 7 gün)", parts["valuation_puell"]),
+            ],
+            "Son 4 yıl içindeki yeri gösterir. Ucuz olması fiyatın yükseleceği anlamına gelmez.",
+        ),
+        _split_card(
+            "Akış ve ağ",
+            split["flow"],
+            split["flow_label"],
+            "var(--accent)",
+            ("0 azalıyor", "50 aynı", "100 artıyor"),
+            [
+                (f"USDT ve USDC miktarı (30 gün {change_text})", parts["flow_stablecoin"]),
+                ("Ağ kullanımı (7 gün)", parts["flow_network"]),
+                ("Hashrate eğilimi", parts["flow_hashrate"]),
+            ],
+            "Para ve kullanımın yönünü gösterir, fiyat tahmini değildir.",
+        ),
+    )
+
+
 # ─── Panels ───────────────────────────────────────────────────────────────────
 
 
@@ -498,6 +571,34 @@ def _render_overview_panel(
     price_str = _fmt_usd(price, 0) if price else PLACEHOLDER
 
     score_str = _fmt_score(oc.score)
+
+    if oc.split is not None:
+        consistent = oc.split["exchange_consistent"]
+        _render_metric_row(
+            [
+                ("BTC Price", price_str, "PriceUSD", ""),
+                (
+                    "Borsa Verisi",
+                    PLACEHOLDER if consistent is None else ("Tutarlı" if consistent else "Tutarsız"),
+                    "Rezerv ve net akış · puana girmez",
+                    "var(--warning)" if consistent is False else "",
+                ),
+                ("Source Status", btc_status.upper(), "", ""),
+                (
+                    "As-of Date",
+                    oc.as_of_date or latest_date or PLACEHOLDER,
+                    f"Son satır {latest_date or PLACEHOLDER}",
+                    "",
+                ),
+            ],
+            cols=4,
+        )
+        st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
+        left, right = st.columns(2)
+        for col, html in zip((left, right), split_cards_html(oc.split)):
+            with col:
+                st.markdown(html, unsafe_allow_html=True)
+        return
 
     overview_items = [
         ("BTC Price", price_str, "PriceUSD", ""),
@@ -709,6 +810,20 @@ def _render_charts_section(df_computed: Optional[pd.DataFrame]) -> None:
 
     with st.expander("Chartları Göster / Gizle", expanded=True):
 
+        # ── İki okuma ─────────────────────────────────────────────────────
+        if "OnchainValuation" in df_computed.columns:
+            st.markdown(
+                "<div style='font-family:var(--font-mono);font-size:0.62rem;"
+                "letter-spacing:0.16em;text-transform:uppercase;"
+                "color:var(--accent);padding:10px 0 4px'>Değerleme · Akış ve ağ</div>",
+                unsafe_allow_html=True,
+            )
+            r0c1, r0c2 = st.columns(2)
+            with r0c1:
+                _oc_chart(df_computed, ["OnchainValuation"], "Değerleme (0 ucuz, 100 pahalı)", height=260)
+            with r0c2:
+                _oc_chart(df_computed, ["OnchainFlow"], "Akış ve ağ (50 değişim yok)", height=260)
+
         # ── Row 1: Valuation ──────────────────────────────────────────────
         st.markdown(
             "<div style='font-family:var(--font-mono);font-size:0.62rem;"
@@ -891,6 +1006,13 @@ def _render_charts_section(df_computed: Optional[pd.DataFrame]) -> None:
 
 
 def _render_driver_summary(oc: OnchainAnalytics) -> None:
+    # İki okuma gösterilirken eski skorun sürücü cümleleri yazılmaz; bileşenler kartlarda.
+    if oc.split is None:
+        _render_driver_columns(oc)
+    _render_data_warnings(oc)
+
+
+def _render_driver_columns(oc: OnchainAnalytics) -> None:
     _section_header("Driver Summary", "On-Chain Signal Breakdown")
 
     col_pos, col_neg, col_neu = st.columns(3)
@@ -955,7 +1077,8 @@ def _render_driver_summary(oc: OnchainAnalytics) -> None:
                 unsafe_allow_html=True,
             )
 
-    # Warnings
+
+def _render_data_warnings(oc: OnchainAnalytics) -> None:
     all_warnings = oc.warnings
     if all_warnings:
         st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
@@ -1023,7 +1146,22 @@ def _load_and_compute(force_refresh: bool = False):
             traceback.print_exc()
             df_computed = btc_r.df.copy()
 
+    oc, df_computed = _attach_split(oc, df_computed, has_market_cap(usdt_df) and has_market_cap(usdc_df))
     return oc, btc_r, usdt_r, usdc_r, df_computed
+
+
+def _attach_split(oc: OnchainAnalytics, df_computed: Optional[pd.DataFrame], stablecoins_complete: bool = True):
+    """İki okumayı sonuca, günlük serilerini grafik tablosuna ekler. Hata olursa okumalar "—" kalır."""
+    split = None
+    if df_computed is not None and "time" in df_computed.columns:
+        try:
+            split = build_onchain_split(df_computed, stablecoins_complete)
+            days = pd.to_datetime(df_computed["time"], errors="coerce").dt.normalize()
+            df_computed = df_computed.assign(**{col: days.map(split[key]) for key, col in CHART_COLUMNS.items()})
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("On-chain iki okuma hesaplanamadı")
+            split = None
+    return replace(oc, split=split_summary(split, oc.as_of_date)), df_computed
 
 
 # ─── Main render function ─────────────────────────────────────────────────────

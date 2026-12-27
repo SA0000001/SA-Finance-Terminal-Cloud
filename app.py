@@ -2029,7 +2029,21 @@ def _render_atlas_onchain_section() -> None:
     from ui.components import esc
 
     status = btc_r.source_status
-    score_str = fmt_score(oc.score)
+    if oc.split is None:
+        first, second = ("ON-CHAIN SCORE", fmt_score(oc.score)), ("REJİM", oc.regime)
+    else:
+        first, second = (
+            (name, PLACEHOLDER if value is None else f"{value:.0f} · {label}")
+            for name, value, label in (
+                ("DEĞERLEME", oc.split["valuation"], oc.split["valuation_label"]),
+                ("AKIŞ VE AĞ", oc.split["flow"], oc.split["flow_label"]),
+            )
+        )
+    score_html = (
+        f"<span>{first[0]} <strong style='color:var(--accent)'>{esc(first[1])}</strong></span>"
+        f"<span>·</span>"
+        f"<span>{second[0]} <strong style='color:var(--warning)'>{esc(second[1])}</strong></span>"
+    )
     st.markdown(
         f"<div style='display:flex;gap:10px;align-items:center;flex-wrap:wrap;"
         f"font-family:var(--font-mono);font-size:0.7rem;color:var(--text-muted);"
@@ -2038,10 +2052,7 @@ def _render_atlas_onchain_section() -> None:
         f"<span>·</span>"
         f"<span>SON VERI {esc(btc_r.latest_date or PLACEHOLDER)}</span>"
         f"<span>·</span>"
-        f"<span>ON-CHAIN SCORE <strong style='color:var(--accent)'>{esc(score_str)}</strong></span>"
-        f"<span>·</span>"
-        f"<span>REJİM <strong style='color:var(--warning)'>{esc(oc.regime)}</strong></span>"
-        f"</div>",
+        f"{score_html}</div>",
         unsafe_allow_html=True,
     )
 
@@ -2106,7 +2117,7 @@ def _render_atlas_onchain_section() -> None:
             )
 
     # Drivers inline
-    if oc.positive_drivers or oc.negative_drivers:
+    if oc.split is None and (oc.positive_drivers or oc.negative_drivers):
         st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
         d_left, d_right = st.columns(2)
         with d_left:
