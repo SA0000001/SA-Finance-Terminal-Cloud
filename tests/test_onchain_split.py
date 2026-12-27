@@ -112,7 +112,45 @@ def test_calendar_gap_counts_days_not_rows():
 
 
 def test_labels():
-    assert [S.band_label(v, S.VALUATION_LABELS) for v in (0, 19.9, 20, 50, 80, 100)] == [
+    assert [S.band_label(v, S.VALUATION_LABELS) for v in (0, 19.4, 20, 50, 80, 100)] == [
         "Çok ucuz", "Çok ucuz", "Ucuz", "Normal", "Çok pahalı", "Çok pahalı",
     ]  # fmt: skip
     assert S.band_label(None, S.FLOW_LABELS) is None
+
+
+def test_label_matches_the_number_on_screen():
+    assert S.band_label(19.6, S.VALUATION_LABELS) == "Ucuz"  # ekranda 20 yazar
+    assert S.band_label(19.4, S.VALUATION_LABELS) == "Çok ucuz"
+
+
+def test_summary_reads_the_as_of_day_and_never_guesses():
+    df = frame()
+    split = S.build_onchain_split(df)
+    day = split.index[-3]
+    got = S.split_summary(split, day.strftime("%Y-%m-%d"))
+    assert got["valuation"] == split.loc[day, "valuation"] and got["flow"] == split.loc[day, "flow"]
+    assert got["exchange_consistent"] is True
+    for empty in (
+        S.split_summary(None, "2026-12-26"),
+        S.split_summary(split, None),
+        S.split_summary(split, "2030-01-01"),
+    ):
+        assert empty["valuation"] is None and empty["flow_label"] is None and empty["exchange_consistent"] is None
+        assert set(empty["components"].values()) == {None}
+
+
+def test_tab_attaches_split_without_touching_old_score(monkeypatch):
+    import ui.onchain_tab as tab
+    from domain.onchain_analytics import OnchainAnalytics
+
+    df = frame()
+    old = OnchainAnalytics({}, {}, 81, "ON-CHAIN SUPPORTIVE", [], [], [], [], [], 100.0, "2023-04-14")
+    oc, out = tab._attach_split(old, df)
+    assert (oc.score, oc.regime, oc.coverage_pct) == (81, "ON-CHAIN SUPPORTIVE", 100.0)
+    assert oc.split["valuation"] == pytest.approx(out["OnchainValuation"].iloc[-1])
+    assert "OnchainValuation" not in df.columns
+
+    monkeypatch.setattr(tab, "build_onchain_split", lambda _df: 1 / 0)
+    broken, same = tab._attach_split(old, df)
+    assert broken.score == 81 and broken.split["valuation"] is None and same is df
+    assert all("—" in html for html in tab.split_cards_html(broken.split))

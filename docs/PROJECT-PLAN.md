@@ -371,7 +371,8 @@ Aynı iş akışı `onchain_snapshot.json`'u da yazar: On-Chain sekmesinin kendi
 grafik penceresindeki (2025-01-01 sonrası) grafik kolonları. Yeni hesap yok. Yazılamazsa hata loglanır, diğer dosyalar
 yayımlanır. Kanıt: `tests/test_export_snapshot.py`.
 
-### On-chain iki okuma denemesi (27 Aralık 2026, Serhat yan yana görmek istedi; yayında değil)
-`domain/onchain_split.py`, on-chain verisinden iki ayrı okuma üretir: "Değerleme" (0 ucuz, 100 pahalı) ve
-"Akış ve ağ" (50 değişim yok). Canlı on-chain skoru, donuk karar mantığı ve yayımlanan dosyalar aynı kalır; modülü
-hiçbir ekran ya da iş akışı çağırmaz. Yayına alma ayrı kullanıcı onayı ister. Kanıt: `tests/test_onchain_split.py`.
+### On-chain iki okuma (27 Aralık 2026, Serhat onayıyla)
+On-Chain sekmesi ve Atlas, tek skor yerine iki okuma gösterir: "Değerleme" (0 ucuz, 100 pahalı) ve "Akış ve ağ"
+(50 değişim yok). Hesap `domain/onchain_split.py` içindedir; `onchain_snapshot.json` bunu `oc.split` alanında ve iki
+grafik kolonunda taşır. Eski skor, etiketi ve sürücüleri aynı dosyada yayımlanmaya devam eder (günlük skor kaydı);
+formülü donuktur. Kanıt: `tests/test_onchain_split.py`, `tests/test_decision_freeze.py`.

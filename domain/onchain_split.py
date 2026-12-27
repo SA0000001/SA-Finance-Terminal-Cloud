@@ -1,7 +1,7 @@
-"""On-chain skorunun iki ayrı okumaya bölünmüş DENEME hesabı (canlı skora bağlı değildir).
+"""On-Chain sekmesinde gösterilen iki okuma (Serhat onayı, 2026-12-27).
 
-Canlı skor (`domain.onchain_analytics`) donuktur ve bu modül onu değiştirmez. Burada aynı türetilmiş
-kolonlardan iki okuma üretilir:
+Eski tek skor (`domain.onchain_analytics`) donuktur; günlük kayıt için hesaplanmaya devam eder ve bu modül
+onu değiştirmez. Burada aynı türetilmiş kolonlardan iki okuma üretilir:
 
   Değerleme   0 = son 4 yılın en ucuzu, 100 = en pahalısı (MVRV, Mayer, Puell)
   Akış ve ağ  50 = değişim yok, 0 = güçlü azalma, 100 = güçlü artış (stablecoin miktarı, ağ, hashrate)
@@ -21,6 +21,7 @@ import pandas as pd
 
 from domain.onchain_analytics import rolling_mean, safe_numeric
 
+SPLIT_VERSION = "1"
 WINDOW_DAYS = 4 * 365  # bir halving döngüsü
 MIN_HISTORY_DAYS = 365
 SMOOTH_DAYS = 7  # hafta içi / hafta sonu dalgası
@@ -38,10 +39,10 @@ FLOW_LABELS = ("Çok zayıf", "Zayıf", "Nötr", "Güçlü", "Çok güçlü")
 
 
 def band_label(value: Optional[float], labels: tuple[str, ...]) -> Optional[str]:
-    """0-20-40-60-80-100 bantları; sınır değeri üst banda girer."""
+    """0-20-40-60-80-100 bantları; sınır değeri üst banda girer. Etiket ekrandaki tam sayıya göre verilir."""
     if value is None or pd.isna(value):
         return None
-    return labels[min(int(value // 20), 4)]
+    return labels[min(int(round(value) // 20), 4)]
 
 
 def rolling_percentile(series: pd.Series) -> pd.Series:
@@ -92,3 +93,30 @@ def build_onchain_split(df: pd.DataFrame) -> pd.DataFrame:
     out["flow"] = out[list(FLOW_COLUMNS)].mean(axis=1, skipna=False)
     out["exchange_consistent"] = exchange_consistent(src)
     return out
+
+
+# Türetilmiş veri tablosuna eklenen grafik kolonları
+CHART_COLUMNS = {"valuation": "OnchainValuation", "flow": "OnchainFlow"}
+
+
+def split_summary(split: Optional[pd.DataFrame], as_of_date: Optional[str]) -> dict:
+    """Ekrana ve anlık görüntüye giden tek günlük özet. Okunamayan her alan None'dır."""
+    row = pd.Series(dtype=float)
+    if split is not None and as_of_date is not None and pd.Timestamp(as_of_date) in split.index:
+        row = split.loc[pd.Timestamp(as_of_date)]
+
+    def value(name: str) -> Optional[float]:
+        got = row.get(name)
+        return None if got is None or pd.isna(got) else float(got)
+
+    consistent = value("exchange_consistent")
+    return {
+        "version": SPLIT_VERSION,
+        "valuation": value("valuation"),
+        "valuation_label": band_label(value("valuation"), VALUATION_LABELS),
+        "flow": value("flow"),
+        "flow_label": band_label(value("flow"), FLOW_LABELS),
+        "components": {name: value(name) for name in (*VALUATION_COLUMNS, *FLOW_COLUMNS)},
+        "stablecoin_change_pct": value("stablecoin_change_pct"),
+        "exchange_consistent": None if consistent is None else consistent == 1.0,
+    }
