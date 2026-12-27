@@ -150,7 +150,39 @@ def test_tab_attaches_split_without_touching_old_score(monkeypatch):
     assert oc.split["valuation"] == pytest.approx(out["OnchainValuation"].iloc[-1])
     assert "OnchainValuation" not in df.columns
 
-    monkeypatch.setattr(tab, "build_onchain_split", lambda _df: 1 / 0)
+    monkeypatch.setattr(tab, "build_onchain_split", lambda *_args: 1 / 0)
     broken, same = tab._attach_split(old, df)
     assert broken.score == 81 and broken.split["valuation"] is None and same is df
     assert all("—" in html for html in tab.split_cards_html(broken.split))
+
+
+@pytest.mark.parametrize("missing", ["usdt", "usdc"])
+def test_single_stablecoin_gives_no_flow_reading(monkeypatch, missing):
+    """USDT ya da USDC gelmezse eski skor tek seriye düşer; toplam miktar okuması üretilmez."""
+    from types import SimpleNamespace
+
+    import domain.onchain_analytics as analytics
+    import ui.onchain_tab as tab
+
+    df = frame()
+    btc = df.drop(columns=["StablecoinSupplyRatio"])
+    coin = pd.DataFrame({"time": df["time"], "CapMrktCurUSD": df["CapMrktCurUSD"] / df["StablecoinSupplyRatio"]})
+    monkeypatch.setattr(analytics, "_compute_metrics", _with_ssr(df))
+
+    def load(**frames):
+        full = {"btc": btc, "usdt": coin, "usdc": coin, **frames}
+        monkeypatch.setattr(
+            tab, "load_all_onchain", lambda force_refresh: {k: SimpleNamespace(df=v) for k, v in full.items()}
+        )
+        return tab._load_and_compute.__wrapped__()[0].split
+
+    assert load()["flow"] is not None
+    for bad in (pd.DataFrame(), coin.drop(columns=["CapMrktCurUSD"])):
+        split = load(**{missing: bad})
+        assert split["flow"] is None and split["components"]["flow_stablecoin"] is None
+        assert split["stablecoin_change_pct"] is None
+        assert split["valuation"] is not None
+
+
+def _with_ssr(df):
+    return lambda *_args, **_kwargs: df.copy()

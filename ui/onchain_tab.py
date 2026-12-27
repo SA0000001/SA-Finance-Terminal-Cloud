@@ -17,7 +17,7 @@ import streamlit as st
 
 from domain.formatting import PLACEHOLDER, hashrate_ehs
 from domain.onchain_analytics import OnchainAnalytics, build_onchain_analytics
-from domain.onchain_split import CHART_COLUMNS, build_onchain_split, split_summary
+from domain.onchain_split import CHART_COLUMNS, build_onchain_split, has_market_cap, split_summary
 from services.http_utils import redact_secrets
 from services.onchain_data import (
     SOURCE_STATUS_CACHED,
@@ -1146,16 +1146,16 @@ def _load_and_compute(force_refresh: bool = False):
             traceback.print_exc()
             df_computed = btc_r.df.copy()
 
-    oc, df_computed = _attach_split(oc, df_computed)
+    oc, df_computed = _attach_split(oc, df_computed, has_market_cap(usdt_df) and has_market_cap(usdc_df))
     return oc, btc_r, usdt_r, usdc_r, df_computed
 
 
-def _attach_split(oc: OnchainAnalytics, df_computed: Optional[pd.DataFrame]):
+def _attach_split(oc: OnchainAnalytics, df_computed: Optional[pd.DataFrame], stablecoins_complete: bool = True):
     """İki okumayı sonuca, günlük serilerini grafik tablosuna ekler. Hata olursa okumalar "—" kalır."""
     split = None
     if df_computed is not None and "time" in df_computed.columns:
         try:
-            split = build_onchain_split(df_computed)
+            split = build_onchain_split(df_computed, stablecoins_complete)
             days = pd.to_datetime(df_computed["time"], errors="coerce").dt.normalize()
             df_computed = df_computed.assign(**{col: days.map(split[key]) for key, col in CHART_COLUMNS.items()})
         except Exception:  # noqa: BLE001

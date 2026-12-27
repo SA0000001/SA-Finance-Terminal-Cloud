@@ -67,8 +67,16 @@ def exchange_consistent(df: pd.DataFrame) -> pd.Series:
     return (worst <= EXCHANGE_GAP_LIMIT).astype(float).where(worst.notna())
 
 
-def build_onchain_split(df: pd.DataFrame) -> pd.DataFrame:
-    """`_compute_metrics` çıktısından günlük iki okuma ve bileşenleri. Girdi değiştirilmez."""
+def has_market_cap(df: Optional[pd.DataFrame]) -> bool:
+    return df is not None and "CapMrktCurUSD" in df.columns and bool(safe_numeric(df["CapMrktCurUSD"]).notna().any())
+
+
+def build_onchain_split(df: pd.DataFrame, stablecoins_complete: bool = True) -> pd.DataFrame:
+    """`_compute_metrics` çıktısından günlük iki okuma ve bileşenleri. Girdi değiştirilmez.
+
+    `_compute_metrics` USDT ya da USDC yoksa SSR'yi tek seriyle hesaplar. O durumda toplam miktar
+    bilinmediği için `stablecoins_complete=False` verilir ve stablecoin bileşeni üretilmez.
+    """
     src = df.set_axis(pd.DatetimeIndex(pd.to_datetime(df["time"])).normalize())
     # Takvimde boş gün varsa NaN satırıdır; "30 gün önce" satır değil gün sayısıdır.
     src = src[~src.index.duplicated(keep="last")].sort_index().asfreq("D")
@@ -82,7 +90,7 @@ def build_onchain_split(df: pd.DataFrame) -> pd.DataFrame:
     out["valuation_puell"] = rolling_percentile(rolling_mean(col("PuellMultiple"), SMOOTH_DAYS))
 
     # SSR = BTC piyasa değeri / stablecoin toplamı → fiyat etkisinden arınmış stablecoin miktarı
-    ssr = col("StablecoinSupplyRatio")
+    ssr = col("StablecoinSupplyRatio") if stablecoins_complete else pd.Series(np.nan, index=src.index)
     stable = col("CapMrktCurUSD") / ssr.where(ssr > 0)
     out["stablecoin_change_pct"] = (stable / stable.shift(CHANGE_DAYS) - 1) * 100
     out["flow_stablecoin"] = signed_score(out["stablecoin_change_pct"])
