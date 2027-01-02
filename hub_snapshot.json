@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "generated_at": "2027-01-02T18:16:04+03:00",
+  "decision": {
+    "verdict": "Kenarda kal",
+    "tone": "negative",
+    "reason": "Piyasa ortamı veya işlem penceresi yeni pozisyon için elverişli değil. Kenarda dur, teyit bekle.",
+    "weakest": "Likidite",
+    "quality_text": "Veri uyarısı var",
+    "quality_tone": "warning"
+  },
+  "regime": {
+    "available": true,
+    "overall": 29,
+    "band": "Savunmacı",
+    "tone": "negative"
+  },
+  "confidence": {
+    "text": "Düşük",
+    "tone": "negative"
+  },
+  "global_risk": {
+    "text": "Risk-off",
+    "tone": "negative",
+    "agree": 64
+  },
+  "factors": [
+    {
+      "key": "liquidity",
+      "name": "Likidite",
+      "score": 16,
+      "tone": "negative",
+      "available": true,
+      "weakest": true
+    },
+    {
+      "key": "volatility",
+      "name": "Oynaklık",
+      "score": 57,
+      "tone": "warning",
+      "available": true,
+      "weakest": false
+    },
+    {
+      "key": "positioning",
+      "name": "Pozisyonlanma",
+      "score": 52,
+      "tone": "warning",
+      "available": true,
+      "weakest": false
+    },
+    {
+      "key": "participation",
+      "name": "Katılım",
+      "score": 40,
+      "tone": "negative",
+      "available": true,
+      "weakest": false
+    }
+  ],
+  "risk_on_off": {
+    "available": true,
+    "strict_score": 36,
+    "strict_signal": "RISK OFF",
+    "strict_color": "negative",
+    "live_score": 36,
+    "global_signal": "RISK OFF",
+    "global_color": "negative",
+    "phase": "BEAR PHASE",
+    "side_bias": "SHORT",
+    "confidence_tier": "MEDIUM",
+    "coverage": "14/14",
+    "agree_q": 64,
+    "regions": [
+      {
+        "name": "ASIA",
+        "score": 59.5,
+        "signal": "NEUTRAL",
+        "color": "warning",
+        "available": true
+      },
+      {
+        "name": "EUROPE",
+        "score": 56.0,
+        "signal": "NEUTRAL",
+        "color": "warning",
+        "available": true
+      },
+      {
+        "name": "US FUTURES",
+        "score": 29.8,
+        "signal": "RISK OFF",
+        "color": "negative",
+        "available": true
+      },
+      {
+        "name": "CRYPTO",
+        "score": 15.3,
+        "signal": "RISK OFF",
+        "color": "negative",
+        "available": true
+      }
+    ],
+    "macro_stress": {
+      "name": "MACRO STRESS",
+      "score": 28.9,
+      "signal": "RISK OFF",
+      "color": "negative",
+      "available": true
+    }
+  },
+  "data_quality": {
+    "level": "warning",
+    "coverage": 100,
+    "warning_count": 1,
+    "critical_count": 0
+  }
+}
